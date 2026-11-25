@@ -1,9 +1,10 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-10-28"
+__generated_at__ = "2026-11-25"
 
 import csv
 import json
+import logging
 import re
 import subprocess
 from pathlib import Path
@@ -15,6 +16,8 @@ from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
+
+logger = logging.getLogger(__name__)
 
 # A text layer that is shorter than this, or in which fewer letters than this ratio have diacritics, is unusable.
 # Some PDFs' fonts lack a Unicode map for Polish letters, so every word containing one is dropped.
@@ -61,6 +64,30 @@ FIELDS = {
     "result_date": r"Warszawa,\s*(?:dnia\s*)?(\d{1,2}[.\s]\w+[.\s]\d{4})",
 }
 FIELDS = {key: re.compile(pattern) for key, pattern in FIELDS.items()}
+# A label that can follow a field's label, in a header table read column by column (all labels, then all values).
+LABEL_RE = re.compile(r"(?:Rodzaj|Przedmiot|Tryb|Data|Dat |Numer|Wartość|Środki|Zamawiaj|Wszczęcie)[^:]{0,40}:")
+HEADER_RE = re.compile(r"Zamawiaj\w+:\s*(?!Rodzaj|Przedmiot|Tryb|Data)\S")
+COLUMN_LABELS = (
+    r"(?:Rodzaj zamówienia|Rodzaj procedury|Przedmiot zamówienia|Tryb (?:postępowania|udzielenia zamówienia)"
+    r"|Data wszczęcia postępowania|Numer\w* ogłosze\w*(?: o zamówieniu)?|Wartość zamówienia|Środki UE):"
+)
+COLUMNS_RE = re.compile(
+    rf"Zamawiaj\w+:?\s*((?:{COLUMN_LABELS}\s*)+)(.*?)\s*(?:telefon|Adres e-mail|2\.\s*Informacja|$)"
+)
+# A buyer's name runs to its address: a street prefix, or a street, number and postcode.
+STREET_RE = re.compile(r"(.+?)\s+(?:ul\.|al\.|Al\.|pl\.|Pl\.|PI\.|\S+ \d+\S*,? \d{2}\s*-\s*\d{3})")
+POSTCODE_RE = re.compile(r"\d{2}\s*-\s*\d{3}")
+CONTRACT_TYPE_RE = re.compile(r"\b(dostaw\w*|usług\w*|robot\w* bud\w*)", re.IGNORECASE)
+SECTOR_RE = re.compile(r"^\W*z\w*ówienie (?:klasyczne|sektorowe)\W*", re.IGNORECASE)
+DATE_RE = re.compile(r"\d{1,2}[.\s]\d{1,2}[.\s]\d{4}")
+VALUE_RE = re.compile(r"\d[\d\s.,]*\d\s*zł")
+PROCEDURE_RE = re.compile(
+    r"\b(?:przetarg \w+|tryb \w+|zamówienie z wolnej ręki|negocjacje \w+|dialog konkurencyjny|partnerstwo innowacyjne"
+    r"|licytacja elektroniczna|zapytanie o cenę|brak stosowania)",
+    re.IGNORECASE,
+)
+HEADER_OCR_DPI = 300
+HEADER_OCR_PAGES = 4
 
 # Section 2 of a result. Notice numbers are read from the header before it.
 # Usually "2. Informacja o stwierdzeniu naruszeń lub ich braku". OCR can drop the number.
@@ -89,8 +116,9 @@ CONTROLLED_VALUE_RE = re.compile(
 NO_BREACH_RE = re.compile(r"ba?rak\w* (?:stwierdzonych )?narusze|nie stwierdz\w* narusze", re.IGNORECASE)
 BREACH_RE = re.compile(r"narusz", re.IGNORECASE)
 
+# OCR can read the S of an OJ S number as "$" or "5".
 NOTICE_RE = re.compile(
-    r"20\d\d/[S$] \d{1,3}\s*-\s*\d{8}-20\d\d|20\d\d/[S$] \d{1,3}\s*-\s*\d{5,7}(?!\d)"
+    r"20\d\d/[S$5] \d{1,3}\s*-\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*-\s*\d{5,7}(?!\d)"
     r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*-\s*20\d\d\b"
 )
 # Same normalisation as oecd-poland's labels/scripts/build_uzp_labels.py.
@@ -102,12 +130,12 @@ NOTICE_PATTERNS = (
     ),
     # TED eForms after its OJ S issue, e.g. "2023/S 237-00747046-2023-PL"
     (
-        re.compile(r"\d{4}\s*/\s*[S$]\s*\d+\s*[-\u2013]\s*(\d{8})\s*[-\u2013]\s*(20\d\d)"),
+        re.compile(r"\d{4}\s*/\s*[S$5]\s*\d+\s*[-\u2013]\s*(\d{8})\s*[-\u2013]\s*(20\d\d)"),
         lambda m: f"{int(m[1])}-{m[2]}",
     ),
-    # TED OJ S, e.g. "2023/S 055-162109". OCR can read S as $.
+    # TED OJ S, e.g. "2023/S 055-162109".
     (
-        re.compile(r"(\d{4})\s*/\s*[S$]\s*(\d+)\s*[-\u2013]\s*(\d+)"),
+        re.compile(r"(\d{4})\s*/\s*[S$5]\s*(\d+)\s*[-\u2013]\s*(\d+)"),
         lambda m: f"{m[1]}/S {int(m[2]):03d}-{int(m[3]):06d}",
     ),
     # Pre-2021 BZP, e.g. "589761-N-2020"
@@ -376,18 +404,81 @@ def value_fields(header):
     }
 
 
-def parse_text(flat):
-    """Return the fields parsed from a control result's text. Missing fields are ``None``."""
-    head = flat[:8000]
+def has_header(text):
+    """Return whether the text has the header table with its values, not only its labels."""
+    return bool(HEADER_RE.search(flatten(text)))
+
+
+def columns(head):
+    """Return the fields of a header table read column by column: its labels, then their values in the same order."""
+    if not (match := COLUMNS_RE.search(head)):
+        return {}
+    values = re.sub(COLUMN_LABELS, " ", match[2])
     fields = {}
+    start = 0
+    if street := STREET_RE.match(values):
+        fields["authority"] = street[1]
+        # The contract type follows the address, which ends with its postcode (a buyer's name can contain "Usług").
+        postcode = POSTCODE_RE.search(values, street.end())
+        start = postcode.end() if postcode else street.end()
+    if not (contract_type := CONTRACT_TYPE_RE.search(values, start)):
+        return fields
+    fields["contract_type"] = contract_type[1]
+    rest = SECTOR_RE.sub("", values[contract_type.end() :])
+    # The other values follow the labels' order, which varies, so the subject runs to the first of them.
+    procedure, date, notice = PROCEDURE_RE.search(rest), DATE_RE.search(rest), NOTICE_RE.search(rest)
+    if ends := [m.start() for m in (procedure, date, notice) if m]:
+        fields["subject"] = rest[: min(ends)].strip(" _-—")
+    if procedure:
+        after = [m.start() for m in (date, notice, VALUE_RE.search(rest)) if m and m.start() > procedure.start()]
+        fields["procedure_type"] = rest[procedure.start() : min(after) if after else None]
+    if date:
+        fields["procedure_start"] = date[0]
+    # The value follows the date and the notice numbers, whose digits would otherwise run into it.
+    cut = max([0, *([date.end()] if date else []), *(m.end() for m in NOTICE_RE.finditer(rest))])
+    if value := VALUE_RE.search(rest, cut):
+        fields["value"] = value[0]
+    return fields
+
+
+def header_fields(head):
+    """Return the header table's fields, read in either order. Missing fields are ``None``."""
+    fields = {
+        key: " ".join(value.split())[:300] or None
+        for key, value in columns(head).items()
+        if not LABEL_RE.match(value.strip())
+    }
     for key, pattern in FIELDS.items():
-        match = pattern.search(head)
-        fields[key] = " ".join(match[1].split())[:300] if match else None
-    # The label and number are often split by OCR or layout, so search the whole header.
+        if not fields.get(key):
+            # In a header read column by column, the first match can be the next label, not the value.
+            match = next((m for m in pattern.finditer(head) if not LABEL_RE.match(m[1])), None)
+            fields[key] = " ".join(match[1].split())[:300] if match else None
+    return {key: fields[key] for key in FIELDS}
+
+
+def header_end(flat):
     match = HEADER_END_RE.search(flat)
-    header = flat[: match.start()] if match else flat[:4000]
-    fields["notice_ids"] = sorted(parse_notices(" ; ".join(NOTICE_RE.findall(header))))
-    fields.update(value_fields(header))
+    return flat[: match.start()] if match else flat[:4000]
+
+
+def parse_text(flat, header_flat=None):
+    """
+    Return the fields parsed from a control result's text. Missing fields are ``None``.
+
+    ``header_flat`` is the text to read the header table from, if not ``flat``.
+    """
+    header_flat = header_flat or flat
+    fields = header_fields(header_flat[:8000])
+    if header_flat != flat:
+        for key, value in header_fields(flat[:8000]).items():
+            fields[key] = fields[key] or value
+    # The label and number are often split by OCR or layout, so search the whole header.
+    header = header_end(header_flat)
+    notices = NOTICE_RE.findall(header) + NOTICE_RE.findall(header_end(flat))
+    fields["notice_ids"] = sorted(parse_notices(" ; ".join(notices)))
+    # The figures' labels were matched against the crawl's text, so prefer it.
+    values = value_fields(header_end(flat))
+    fields.update(values if values["value_figures"] else value_fields(header))
     fields["outcome"] = outcome(flat)
     fields["breach_statement"] = statement = breach_statement(flat) if fields["outcome"] != "no_breach" else None
     fields["breached_articles"] = breached_articles(statement) if statement else []
@@ -395,20 +486,62 @@ def parse_text(flat):
     return fields
 
 
-def ocr(body, lang="pol"):
+def tesseract(pixmap, lang="pol"):
+    result = subprocess.run(  # noqa: S603 # constant arguments
+        ["tesseract", "stdin", "stdout", "-l", lang],  # noqa: S607 # on PATH
+        input=pixmap.tobytes("png"),
+        capture_output=True,
+        check=True,
+    )
+    return result.stdout.decode()
+
+
+def ocr(body):
     """Return the text of a scanned PDF, by running tesseract on each page's render."""
+    with pymupdf.open(stream=body, filetype="pdf") as document:
+        return "\n".join(tesseract(page.get_pixmap(dpi=OCR_DPI)) for page in document)
+
+
+def ocr_header(body):
+    """Return the OCR text of a PDF's first pages, up to the one with the header table, in grayscale at higher DPI."""
     pages = []
     with pymupdf.open(stream=body, filetype="pdf") as document:
-        for page in document:
-            png = page.get_pixmap(dpi=OCR_DPI).tobytes("png")
-            result = subprocess.run(  # noqa: S603 # constant arguments
-                ["tesseract", "stdin", "stdout", "-l", lang],  # noqa: S607 # on PATH
-                input=png,
-                capture_output=True,
-                check=True,
-            )
-            pages.append(result.stdout.decode())
+        for page in list(document)[:HEADER_OCR_PAGES]:
+            pages.append(tesseract(page.get_pixmap(dpi=HEADER_OCR_DPI, colorspace=pymupdf.csGRAY)))
+            if has_header(pages[-1]):
+                break
     return "\n".join(pages)
+
+
+def cached_ocr(name, body, function):
+    """Return ``function(body)``, from a cache that persists across crawls."""
+    path = Path(data_path(f"data/{PolandUzpWynikiKontroli.name}/_ocrcache", createdir=True), f"{name}.txt")
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    logger.info("OCR %s", name)
+    text = function(body)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def header_text(uuid, body, text, *, ocr):
+    """
+    Return the text to read a result's header table from: ``text``, else the text layer in reading order, else the OCR.
+
+    Reading order keeps a table's rows together, but splits a label that wraps from its colon.
+    """
+    if has_header(text):
+        return text
+    try:
+        with pymupdf.open(stream=body, filetype="pdf") as document:
+            ordered = "\n".join(page.get_text(sort=True) for page in document)
+    except pymupdf.FileDataError, RuntimeError:
+        return None
+    if has_header(ordered):
+        return ordered
+    if ocr and has_header(header := cached_ocr(f"{uuid}.header", body, ocr_header)):
+        return header
+    return None
 
 
 class PolandUzpWynikiKontroli(BaseSpider):
@@ -483,10 +616,12 @@ class PolandUzpWynikiKontroli(BaseSpider):
     async def parse_file(self, response, kind, year, title, filename, size):
         uuid = response.url.rstrip("/").rsplit("/", 1)[-1]
         # PyMuPDF and tesseract block, so run them outside the reactor.
-        text, text_status = await maybe_deferred_to_future(deferToThread(self.extract, uuid, response.body))
+        text, text_status, header = await maybe_deferred_to_future(
+            deferToThread(self.extract, uuid, response.body, title, filename)
+        )
 
         flat = flatten(text)
-        fields = parse_text(flat) if text_status != "empty" else EMPTY_FIELDS
+        fields = parse_text(flat, header and flatten(header)) if text_status != "empty" else EMPTY_FIELDS
 
         ids = control_ids(title, year) or control_ids(filename, year)
         if not ids:
@@ -509,8 +644,8 @@ class PolandUzpWynikiKontroli(BaseSpider):
             self.rows.append(row)
             yield row
 
-    def extract(self, uuid, body):
-        """Save the PDF and its text, and return the text and its ``text_status``."""
+    def extract(self, uuid, body, title, filename):
+        """Save the PDF and its text, and return the text, its ``text_status`` and the header table's text."""
         directory = Path(self.settings["FILES_STORE"], self.name, self.crawl_directory, "files")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / f"{uuid}.pdf").write_bytes(body)
@@ -524,34 +659,48 @@ class PolandUzpWynikiKontroli(BaseSpider):
         text_status = "text"
         if not usable(text):
             text_status = "empty"
-            if self.ocr and usable(ocr_text := self.ocr_text(uuid, body)):
+            if self.ocr and usable(ocr_text := cached_ocr(uuid, body, ocr)):
                 text, text_status = ocr_text, "ocr"
         (directory / f"{uuid}.txt").write_text(text, encoding="utf-8")
-        return text, text_status
-
-    def ocr_text(self, uuid, body):
-        """Return the OCR text of a PDF, from a cache that persists across crawls."""
-        path = Path(data_path(f"data/{self.name}/_ocrcache", createdir=True), f"{uuid}.txt")
-        if path.exists():
-            return path.read_text(encoding="utf-8")
-        self.logger.info("OCR %s", uuid)
-        text = ocr(body)
-        path.write_text(text, encoding="utf-8")
-        return text
+        result = file_kind(title, filename, flatten(text)) == "result"
+        return text, text_status, header_text(uuid, body, text, ocr=self.ocr and result)
 
     def closed(self, reason):
-        controls = rollup(self.rows)
-        directory = Path(self.settings["FILES_STORE"], self.name, self.crawl_directory)
-        directory.mkdir(parents=True, exist_ok=True)
-        with (directory / "controls.json").open("w", encoding="utf-8") as f:
-            for control in controls:
-                f.write(json.dumps(control, ensure_ascii=False) + "\n")
-        with (directory / "controls.csv").open("w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=CONTROL_COLUMNS)
-            writer.writeheader()
-            for control in controls:
-                writer.writerow({k: "; ".join(v) if isinstance(v, list) else v for k, v in control.items()})
+        controls = write_controls(Path(self.settings["FILES_STORE"], self.name, self.crawl_directory), self.rows)
         self.logger.info("Wrote %d controls (%s)", len(controls), reason)
+
+
+def write_controls(directory, rows):
+    """Write the per-control rollup of the file rows to ``controls.json`` and ``controls.csv``, and return it."""
+    controls = rollup(rows)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "controls.json").open("w", encoding="utf-8") as f:
+        f.writelines(json.dumps(control, ensure_ascii=False) + "\n" for control in controls)
+    with (directory / "controls.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=CONTROL_COLUMNS)
+        writer.writeheader()
+        for control in controls:
+            writer.writerow({k: "; ".join(v) if isinstance(v, list) else v for k, v in control.items()})
+    return controls
+
+
+def reparse(directory, *, ocr):
+    """Parse a crawl's saved files again, and rewrite its ``files.json``, ``controls.json`` and ``controls.csv``."""
+    rows = [json.loads(line) for line in (directory / "files.json").open(encoding="utf-8")]
+    parsed = {}
+    for row in rows:
+        if row["path"] not in parsed:
+            pdf = directory / row["path"]
+            text = pdf.with_suffix(".txt").read_text(encoding="utf-8")
+            if row["text_status"] == "empty":
+                parsed[row["path"]] = EMPTY_FIELDS
+            else:
+                header = header_text(pdf.stem, pdf.read_bytes(), text, ocr=ocr and row["file_kind"] == "result")
+                parsed[row["path"]] = parse_text(flatten(text), header and flatten(header))
+        row.update(parsed[row["path"]])
+    with (directory / "files.json").open("w", encoding="utf-8") as f:
+        f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    return write_controls(directory, rows)
 
 
 def rollup(rows):

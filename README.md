@@ -21,6 +21,7 @@
   - [`poland_cpv`](#poland_cpv)
 - [`polandplatforms` command](#polandplatforms-command)
 - [`polandpzp` command](#polandpzp-command)
+- [`polanduzpreparse` command](#polanduzpreparse-command)
 
 ## Polish procurement spiders
 
@@ -165,13 +166,15 @@ For each file, saves the PDF and its text under `data/poland_uzp_wyniki_kontroli
 
 At the end of the crawl, writes one row per control to `controls.json` and `controls.csv`, with the columns of `oecd-poland/labels/data/uzp_manifest.csv`, plus `value_pln`, `value_eur`, `whole_value_pln`, `whole_value_eur`, `whole_value_label`, `value_figures`, `file_kinds`, `law`, `breached_articles` and `breach_statement`. In the CSV, multiple values are joined with `; `. Header fields come from the control's result files first. `outcome` is `not_controlled` if a file says so, `breach` if any result (one per part, for a control split into parts) finds a breach, and otherwise the first outcome found.
 
+A header table is read from the PDF's text in stream order. If that lists the labels without their values (a table laid out in columns), it's read from the text in reading order, and failing that (with `-a ocr=true`) from the OCR of the first pages at 300 dpi. A header read column by column (all labels, then all values) is matched value by value, in the labels' order. A field whose match starts with another label is left empty.
+
 Notice numbers are normalised as `YYYY/BZP NNNNNNNN/VV`, `YYYY/S NNN-NNNNNN`, `NNNNNN-N-YYYY` (pre-2021 BZP) and `N-YYYY` (TED eForms, no leading zeros).
 
 Breached articles are read from the breach statement, which opens with *stwierdza naruszenie*, *stwierdzono naruszenie* or *informuje o stwierdzonym naruszeniu* (finds, found or reports a breach) and closes at *UZASADNIENIE* (statement of reasons) or, in objections rulings, *Pismem z dnia* ("by letter of") or *Zamawiający wniósł* ("the buyer lodged"). Articles 596–620 (the control provisions), articles of other statutes and regulations, and articles cited as references (*o którym mowa w*) are excluded, and ranges (`ust. 4-6`) are expanded.
 
 #### Spider arguments
 
-- `-a ocr=true`: OCR the PDFs that have no usable text layer, with `tesseract -l pol` on 200 dpi page renders. [Tesseract](https://tesseract-ocr.github.io/) and its Polish language data must be installed (on macOS, `brew install tesseract tesseract-lang`). OCR text is cached under `.scrapy/data/poland_uzp_wyniki_kontroli/_ocrcache/`, so re-runs don't repeat it.
+- `-a ocr=true`: OCR the PDFs that have no usable text layer, with `tesseract -l pol` on 200 dpi page renders. [Tesseract](https://tesseract-ocr.github.io/) and its Polish language data must be installed (on macOS, `brew install tesseract tesseract-lang`). It also OCRs the first pages of a result whose header table isn't in its text. OCR text is cached under `.scrapy/data/poland_uzp_wyniki_kontroli/_ocrcache/`, so re-runs don't repeat it.
 
 PDFs are cached under `.scrapy/data/poland_uzp_wyniki_kontroli/_httpcache/`. The parent and year pages aren't cached, so new files are found on re-runs.
 
@@ -227,4 +230,12 @@ Aggregates the distributions of articles of the Pzp (*Prawo zamówień publiczny
 scrapy polandpzp                                # latest crawls → CSVs in polandpzp/
 scrapy polandpzp --output-dir ./out
 scrapy polandpzp --kio-crawl 20260603_142206    # specific crawl dirs (also --uzp-crawl, --cpv-crawl)
+```
+
+## `polanduzpreparse` command
+
+Parses a `poland_uzp_wyniki_kontroli` crawl's saved PDFs and texts again, without downloading anything, and rewrites its `files.json`, `controls.json` and `controls.csv`. Use it after changing the spider's parsing. `--ocr` OCRs the first pages of a result whose header table isn't in its text, as `-a ocr=true` does.
+
+```
+scrapy polanduzpreparse 20261115_000800 --ocr
 ```
