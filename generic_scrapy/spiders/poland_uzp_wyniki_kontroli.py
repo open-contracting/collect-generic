@@ -448,10 +448,13 @@ def header_fields(head):
         for key, value in columns(head).items()
         if not LABEL_RE.match(value.strip())
     }
+    end = len(header_end(head))
     for key, pattern in FIELDS.items():
         if not fields.get(key):
-            # In a header read column by column, the first match can be the next label, not the value.
-            match = next((m for m in pattern.finditer(head) if not LABEL_RE.match(m[1])), None)
+            # In a header read column by column, the first match can be the next label. Later matches past the header
+            # are in the body.
+            matches = [m for i, m in enumerate(pattern.finditer(head)) if not i or m.start() < end]
+            match = next((m for m in matches if not LABEL_RE.match(m[1])), None)
             fields[key] = " ".join(match[1].split())[:300] if match else None
     return {key: fields[key] for key in FIELDS}
 
