@@ -11,6 +11,7 @@ import pymupdf
 import scrapy
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices
 
 # Notice numbers in both KIO rulings and UZP findings are cited on the first few pages — KIO in
 # the opening "Sygn. akt" / "Uzasadnienie" block, UZP on the cover sheet of the Informacja PDF.
@@ -20,14 +21,10 @@ from generic_scrapy.base_spiders.base_spider import BaseSpider
 # cap.
 PDF_MAX_PAGES = 20
 
-# BZP notice numbers in PDFs are usually written without the version suffix ("2023/BZP 00529765"),
-# but Board/Search accepts both with and without it, so we capture the unsuffixed form and let the
-# server resolve to the latest version. TED notices ("2020/S 013-025754") are resolved via the TED
-# Search API instead, as Board/Search only indexes BZP.
-BZP_NUMBER_RE = re.compile(r"\b\d{4}/BZP\s+\d{6,}", re.IGNORECASE)
-TED_NUMBER_RE = re.compile(r"\b\d{4}/S\s+\d+[-\u2013]\d+", re.IGNORECASE)
-# Maps the human-readable form "2020/S 013-025754" to TED API publication-number "025754-2020".
-TED_PUBLICATION_PARTS_RE = re.compile(r"(\d{4})/S\s+\d+[-\u2013](\d+)", re.IGNORECASE)
+# BZP notices are resolved via Board/Search, and TED notices via the TED Search API, as Board/Search only indexes BZP.
+# Maps an OJ S number ("2020/S 013-025754") to its TED publication number ("025754-2020").
+TED_PUBLICATION_PARTS_RE = re.compile(r"(\d{4})/S \d+-(\d+)")
+EFORMS_RE = re.compile(r"\d+-20\d\d")
 
 
 class PolandCpv(BaseSpider):
@@ -71,7 +68,9 @@ class PolandCpv(BaseSpider):
         "HTTPCACHE_ENABLED": True,
         "HTTPCACHE_DIR": "data/poland_cpv/_httpcache",
         "HTTPCACHE_EXPIRATION_SECS": 0,
-        "HTTPCACHE_IGNORE_HTTP_CODES": [404, 500, 502, 503],
+        "HTTPCACHE_IGNORE_HTTP_CODES": [404, 429, 500, 502, 503],
+        # The TED Search API answers bursts with HTTP 429.
+        "DOWNLOAD_SLOTS": {"api.ted.europa.eu": {"concurrency": 1, "delay": 1}},
         # PDFs can be a few MB; bump default 16 MiB to 64 MiB.
         "DOWNLOAD_MAXSIZE": 64 * 1024 * 1024,
     }
@@ -155,10 +154,10 @@ class PolandCpv(BaseSpider):
             return
 
         self.stats["pdf_ok"] += 1
-        # PDF text often contains double-spaces from layout extraction; collapse to single
-        # spaces so Board/Search lookups (which are space-sensitive) succeed.
-        bzp_numbers = sorted({re.sub(r"\s+", " ", n).strip() for n in BZP_NUMBER_RE.findall(text)})
-        ted_numbers = sorted({re.sub(r"\s+", " ", n).strip() for n in TED_NUMBER_RE.findall(text)})
+        # Collapse the layout's whitespace, which NOTICE_RE doesn't allow within a number.
+        notices = parse_notices(" ; ".join(NOTICE_RE.findall(" ".join(text.split()))))
+        bzp_numbers = sorted(notice for notice in notices if "/BZP " in notice)
+        ted_numbers = sorted(notice for notice in notices if _ted_publication_number(notice))
 
         # Yield TED lookups too — many UZP findings (and a few KIO rulings) cite above-EU
         # procurements that only publish to TED.
@@ -430,11 +429,12 @@ def _normalize_cpv(code):
 
 
 def _ted_publication_number(ted_raw):
-    """Convert a human-readable TED reference like ``2020/S 013-025754`` to ``025754-2020``."""
-    match = TED_PUBLICATION_PARTS_RE.search(ted_raw or "")
-    if not match:
-        return None
-    return f"{match.group(2)}-{match.group(1)}"
+    """Return the TED publication number of a normalised OJ S or eForms notice number, or None."""
+    if match := TED_PUBLICATION_PARTS_RE.fullmatch(ted_raw or ""):
+        return f"{match.group(2)}-{match.group(1)}"
+    if EFORMS_RE.fullmatch(ted_raw or ""):
+        return ted_raw
+    return None
 
 
 CITATION_RE = re.compile(

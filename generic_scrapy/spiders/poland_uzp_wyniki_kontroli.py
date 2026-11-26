@@ -16,6 +16,7 @@ from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices
 
 logger = logging.getLogger(__name__)
 
@@ -115,34 +116,6 @@ CONTROLLED_VALUE_RE = re.compile(
 # "barak" is a typo in KU/96/25.
 NO_BREACH_RE = re.compile(r"ba?rak\w* (?:stwierdzonych )?narusze|nie stwierdz\w* narusze", re.IGNORECASE)
 BREACH_RE = re.compile(r"narusz", re.IGNORECASE)
-
-# OCR can read the S of an OJ S number as "$" or "5".
-NOTICE_RE = re.compile(
-    r"20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
-    r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
-)
-# Same normalisation as oecd-poland's labels/scripts/build_uzp_labels.py.
-NOTICE_PATTERNS = (
-    # BZP, e.g. "2024/BZP 00354990/01"
-    (
-        re.compile(r"(\d{4})/BZP\s*(\d+)(?:/(\d+))?"),
-        lambda m: f"{m[1]}/BZP {int(m[2]):08d}" + (f"/{m[3]}" if m[3] else ""),
-    ),
-    # TED eForms after its OJ S issue, e.g. "2023/S 237-00747046-2023-PL"
-    (
-        re.compile(r"\d{4}\s*/\s*[S$5]\s*\d+\s*[-\u2013]\s*(\d{8})\s*[-\u2013]\s*(20\d\d)"),
-        lambda m: f"{int(m[1])}-{m[2]}",
-    ),
-    # TED OJ S, e.g. "2023/S 055-162109".
-    (
-        re.compile(r"(\d{4})\s*/\s*[S$5]\s*(\d+)\s*[-\u2013]\s*(\d+)"),
-        lambda m: f"{m[1]}/S {int(m[2]):03d}-{int(m[3]):06d}",
-    ),
-    # Pre-2021 BZP, e.g. "589761-N-2020"
-    (re.compile(r"\b(\d+)-N-(\d{4})\b"), lambda m: f"{m[1]}-N-{m[2]}"),
-    # TED eForms, e.g. "718430-2025" or "659230 - 2024"
-    (re.compile(r"(?<![\d/-])(\d{1,8})\s*[-\u2013]\s*(20\d\d)\b"), lambda m: f"{int(m[1])}-{m[2]}"),
-)
 
 BREACH_OPEN_RE = re.compile(
     # "stwierdza: PREZES URZĘDU ZAMÓWIEŃ PUBLICZNYCH 2 1. naruszenie" spans a page break.
@@ -251,15 +224,6 @@ def usable(text):
     letters = len(re.findall(r"[^\W\d_]", text))
     diacritics = len(re.findall(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]", text))
     return len(flatten(text)) >= MIN_TEXT_LENGTH and diacritics >= MIN_DIACRITIC_RATIO * letters
-
-
-def parse_notices(text):
-    """Return the normalised notice numbers in free text."""
-    found = set()
-    for pattern, fmt in NOTICE_PATTERNS:
-        found |= {fmt(m) for m in pattern.finditer(text)}
-        text = pattern.sub(" ", text)
-    return found
 
 
 def outcome(flat):
