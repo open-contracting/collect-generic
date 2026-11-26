@@ -118,8 +118,8 @@ BREACH_RE = re.compile(r"narusz", re.IGNORECASE)
 
 # OCR can read the S of an OJ S number as "$" or "5".
 NOTICE_RE = re.compile(
-    r"20\d\d/[S$5] \d{1,3}\s*-\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*-\s*\d{5,7}(?!\d)"
-    r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*-\s*20\d\d\b"
+    r"20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
+    r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
 )
 # Same normalisation as oecd-poland's labels/scripts/build_uzp_labels.py.
 NOTICE_PATTERNS = (
