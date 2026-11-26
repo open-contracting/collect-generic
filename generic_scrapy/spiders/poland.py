@@ -298,6 +298,7 @@ class Poland(
                 "kind": row.get("kind"),
                 "notices": notices,
                 "buyer": row.get("buyer"),
+                "procedure_url": row.get("procedure_url"),
             }
             if not notices or row.get("missing_identifier") == "yes":
                 self.skipped.append(control)
@@ -353,6 +354,8 @@ class Poland(
             self.log_row(row)
             return
         tender_ids = list(dict.fromkeys(r["tender_id"] for r in resolutions if r.get("tender_id")))
+        if control["procedure_url"]:
+            tender_ids = TENDER_ID_RE.findall(control["procedure_url"])[:1]
         ted_notices = {n["publication-number"]: n for r in resolutions for n in r.get("ted_notices", [])}
         deadlines = sorted(filter(None, (r.get("deadline") for r in resolutions)))
         originals = sorted(filter(None, (r.get("original_deadline") or r.get("deadline") for r in resolutions)))
@@ -370,6 +373,8 @@ class Poland(
             if not row["bid_deadline_original"] and (first := self.tender_first_deadline(tender)):
                 row["bid_deadline_original"] = first.isoformat()
         urls = list(dict.fromkeys(u for r in resolutions for u in r.get("urls", [])))
+        if control["procedure_url"]:
+            urls = [control["procedure_url"]]
         platform = {}
         references = list(dict.fromkeys(ref for r in resolutions for ref in r.get("references", [])))
         if not tender_ids and urls and "marketplanet" in self.platforms and host(urls[0]).endswith(MARKETPLANET_HOSTS):
