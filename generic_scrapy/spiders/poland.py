@@ -63,6 +63,8 @@ PRIORITY_GROUPS = [
     ("cn_aux", lambda row: row.get("cn_split") == "aux"),
 ]
 GROUP_ORDER = {name: i for i, (name, _) in enumerate(PRIORITY_GROUPS)}
+# Check a platform's terms of use and robots.txt before adding an adapter for it.
+PLATFORMS = {"marketplanet", "logintrade", "eb2b", "smartpzp", "zeto", "josephine"}
 
 
 def first_appeal_at(documents):
@@ -237,8 +239,9 @@ class Poland(
         self.output = output or "poland_tender_documents"
         self.priority = priority.split(",") if priority else None
         self.skip_large = skip_large != "false"
-        # Platform adapters are opt-in. Check a platform's terms of use before collecting from it.
-        self.platforms = set(platforms.split(",")) if platforms else set()
+        self.platforms = PLATFORMS if platforms is None else {name for name in platforms.split(",") if name}
+        if unknown := self.platforms - PLATFORMS:
+            raise ValueError(f"unknown platforms: {', '.join(sorted(unknown))}")
         self.manifest = []
         self.manifest_file = None
         self.draining = False
