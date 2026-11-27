@@ -18,6 +18,8 @@ from generic_scrapy.base_spiders.base_spider import BaseSpider
 from generic_scrapy.poland.common import (
     HTML_PAGE_ERROR,
     HTML_RE,
+    MAX_FILE_SIZE,
+    SKIPPABLE_FILE_SIZE,
     TENDER_ID_RE,
     describe_file,
     host,
@@ -33,6 +35,7 @@ from generic_scrapy.poland.common import (
 from generic_scrapy.poland.eb2b import EB2B_HOSTS, EB2B_LIMIT_ERROR, EB2B_LIMIT_RE, EB2B_SLOT, EB2BMixin
 from generic_scrapy.poland.ezamowienia import DELETED_AUTOMATICALLY, EZamowieniaMixin
 from generic_scrapy.poland.josephine import JOSEPHINE_HOST, JosephineMixin
+from generic_scrapy.poland.links import LinksMixin
 from generic_scrapy.poland.logintrade import LogintradeMixin
 from generic_scrapy.poland.marketplanet import MARKETPLANET_HOSTS, MarketplanetMixin
 from generic_scrapy.poland.smartpzp import SMARTPZP_SLOT, SmartPZPMixin
@@ -45,10 +48,6 @@ POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
-# Design documentation and bills of quantities over this size are recorded but not downloaded (see skippable()).
-SKIPPABLE_FILE_SIZE = 100 * 1024 * 1024
-# Some OPZ archives are several hundred MB.
-MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024
 # PKP PLK's platform cuts downloads at random points and ignores Range requests, so larger files rarely complete.
 HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1024 * 1024}
 # The end of a ZIP file, which holds its member list unless the archive has thousands of members.
@@ -63,7 +62,7 @@ PRIORITY_GROUPS = [
     ("cn_aux", lambda row: row.get("cn_split") == "aux"),
 ]
 GROUP_ORDER = {name: i for i, (name, _) in enumerate(PRIORITY_GROUPS)}
-# Check a platform's terms of use and robots.txt before adding an adapter for it.
+# Check a platform's terms of use before adding an adapter for it.
 PLATFORMS = {"marketplanet", "logintrade", "eb2b", "smartpzp", "zeto", "josephine"}
 
 
@@ -168,6 +167,7 @@ class Poland(
     SmartPZPMixin,
     ZetoMixin,
     JosephineMixin,
+    LinksMixin,
     BaseSpider,
 ):
     """

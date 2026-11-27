@@ -243,7 +243,9 @@ class EZamowieniaMixin:
                         entry["text_layer"] = text_layer(response.body)
                     entry["path"] = str(path)
             elif document.get("url"):
-                entry["error"] = "link to another site, not followed"
+                prefix = Path("links", UNSAFE_FILENAME_RE.sub("_", document["objectId"]))
+                entries.extend(await self.collect_link(entry, directory, prefix))
+                continue
             entries.append(entry)
 
         notices = await self.tender_notices(tender)
