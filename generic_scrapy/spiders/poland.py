@@ -181,7 +181,8 @@ class Poland(
     - ``-a from_date=YYYY-MM-DD -a until_date=YYYY-MM-DD``: walks contract notices in Board/Search by publication
       date, both days included, which reaches closed tenders too.
     - ``-a notice_numbers=<csv>``: resolves each control's BZP or TED notices (or tender IDs or documents URLs) to its
-      procedure, for the oecd-poland control analysis. ``-a priority=cn_test,art124_test`` selects priority groups.
+      procedure, for the oecd-poland control analysis. ``-a priority=cn_test,art124_test`` selects priority groups,
+      and ``-a controls=KU_1_24,KU_2_24`` selects controls.
 
     For each tender, writes:
       - tender.json         — Search/GetTender response
@@ -232,10 +233,21 @@ class Poland(
     }
 
     def __init__(
-        self, *args, notice_numbers=None, priority=None, platforms=None, output=None, skip_large=None, **kwargs
+        self,
+        *args,
+        notice_numbers=None,
+        priority=None,
+        controls=None,
+        platforms=None,
+        output=None,
+        skip_large=None,
+        **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self.notice_numbers = notice_numbers
+        self.controls = set(controls.split(",")) if controls else None
+        # The group of every control in the CSV, if it has split columns.
+        self.groups = None
         self.output = output or "poland_tender_documents"
         self.priority = priority.split(",") if priority else None
         self.skip_large = skip_large != "false"
@@ -285,11 +297,20 @@ class Poland(
         signal.signal(signal.SIGUSR1, self.drain)
 
         with Path(self.notice_numbers).open(encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
+            reader = csv.DictReader(f)
+            rows = list(reader)
+        if self.controls and (unknown := self.controls - {row["control_id"] for row in rows}):
+            raise ValueError(f"controls not in {self.notice_numbers}: {', '.join(sorted(unknown))}")
+        if {"cn_split", "art124_split"} & set(reader.fieldnames):
+            self.groups = {
+                row["control_id"]: next((name for name, test in PRIORITY_GROUPS if test(row)), None) for row in rows
+            }
         controls = []
         for row in rows:
             group = next((name for name, test in PRIORITY_GROUPS if test(row)), None)
             if self.priority and group not in self.priority:
+                continue
+            if self.controls and row["control_id"] not in self.controls:
                 continue
             notices = [notice for notice in row["notice_ids"].split("; ") if notice]
             control = {
@@ -478,7 +499,14 @@ class Poland(
             with (directory / "manifest.json").open(encoding="utf-8") as f:
                 rows = {row["control_id"]: row for row in map(json.loads, f)}
         for row in self.manifest:
-            rows[row["control_id"]] = merge(row, rows.get(row["control_id"]))
+            previous = rows.get(row["control_id"])
+            if self.groups is None and previous:
+                row["group"] = previous["group"]
+            rows[row["control_id"]] = merge(row, previous)
+        # Splits change, so every row takes its group from the CSV, not only the rows crawled.
+        for control_id, group in (self.groups or {}).items():
+            if control_id in rows:
+                rows[control_id]["group"] = group
         manifest = sorted(
             rows.values(), key=lambda row: (GROUP_ORDER.get(row["group"], len(GROUP_ORDER)), row["control_id"])
         )
