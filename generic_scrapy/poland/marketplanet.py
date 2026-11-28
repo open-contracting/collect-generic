@@ -1,7 +1,8 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-24"
+__generated_at__ = "2026-11-28"
 
+import json
 import re
 from http import HTTPStatus
 from pathlib import Path
@@ -29,6 +30,9 @@ MARKETPLANET_LIST_RE = re.compile(
 MARKETPLANET_DETAILS_RE = re.compile(r"/demand/(?:notice/public/)?\d+/(?:notice/public/)?details")
 MARKETPLANET_DATETIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
 MARKETPLANET_STATUSES = ("current", "during", "expired")
+MARKETPLANET_FOLDER_XPATH = "//a[contains(@href, 'details?folder=')]"
+# The details action in the context menu of a question in a procedure's "Pytania i odpowiedzi" table.
+MARKETPLANET_QUESTION_RE = re.compile(r"window\.open\('([^']+outer_details_supplierQnA[^']+)'")
 # The most days between a TED notice's publication and the start of the Marketplanet procedure found by its title.
 MARKETPLANET_START_DAYS = 14
 # The longest title search, and the fewest characters of a title to compare.
@@ -74,16 +78,17 @@ class MarketplanetMixin:
             match = re.search(r"/(\d+)/details", response.url)
             subdirectory = f"marketplanet-{match.group(1)}"
             result["urls"].append(response.url)
+            # Energa labels the bid deadline "Data zakończenia". "Termin zakończenia postępowania" isn't a deadline.
             deadline = response.xpath(
                 "//fieldset[span[contains(., 'składania ofert') or contains(., 'składania wniosków')"
-                " or contains(., 'zbierania ofert')]]/section"
+                " or contains(., 'zbierania ofert') or normalize-space() = 'Data zakończenia']]/section"
             ).xpath("normalize-space()")
             if match := MARKETPLANET_DATETIME_RE.match(deadline.get(default="")):
                 result["deadline"] = max(filter(None, [result["deadline"], parse_datetime(match.group(0))]))
 
             # The procedure's folders (like the results) are subpages, with the same files table.
             pages = [("procedure", response)]
-            for href in dict.fromkeys(response.xpath("//a[contains(@href, 'details?folder=')]/@href").getall()):
+            for href in dict.fromkeys(response.xpath(f"{MARKETPLANET_FOLDER_XPATH}/@href").getall()):
                 folder = re.search(r"folder=(\w+)", href).group(1)
                 folder_response = await self.fetch(response.urljoin(href))
                 if folder_response.status == HTTPStatus.OK:
@@ -94,6 +99,7 @@ class MarketplanetMixin:
             procedures.append((subdirectory, [(name, page.url) for name, page in pages]))
             files.extend(procedure_files)
             result["documents"].extend(entry for entry, _, _ in procedure_files)
+            result["documents"].extend(await self.marketplanet_questions(response, origin, directory, subdirectory))
         await self.download_files(directory, files)
 
         # A file's link expires a while after the page view, so re-read the pages for new links, and retry.
@@ -114,38 +120,97 @@ class MarketplanetMixin:
         return result
 
     def marketplanet_files(self, pages, origin, subdirectory):
-        """Return the ``(entry, path, request)`` of each file in the pages' files tables."""
+        """
+        Return the ``(entry, path, request)`` of each file in the pages' files tables, titled with their folder.
+
+        ``pages`` is the procedure page, then its folders' pages.
+        """
         files = []
         tokens = set()
-        for _, page in pages:
+        links = pages[0][1].xpath(MARKETPLANET_FOLDER_XPATH)
+        folders = {re.search(r"folder=(\w+)", a.attrib["href"]).group(1): node_text(a) for a in links}
+        # A folder's page repeats the procedure page's tables, with new links if the session changed. Its own files
+        # replace the folder list.
+        box = "ancestor::div[contains(@class, 'mp_box')][1]//h2"
+        folder_boxes = {normalize_space(a.xpath(box).xpath("string()").get()) for a in links}
+        for name, page in pages:
+            folder = folders.get(name.removeprefix("procedure-"))
             for tr in page.xpath("//tr[.//input[contains(@name, 'selectedFile')]]"):
+                state = normalize_space(tr.xpath(box).xpath("string()").get())
+                if name != "procedure" and state not in folder_boxes:
+                    continue
                 token = tr.xpath(".//input[contains(@name, 'selectedFile')]/@value").get()
                 if token in tokens:
                     continue
                 tokens.add(token)
                 # A folder's files are read from its subpage. Skip it after numbering it, to keep the files' paths.
-                if tr.xpath(".//a[contains(@href, 'details?folder=')]"):
+                if tr.xpath(f".{MARKETPLANET_FOLDER_XPATH}"):
                     continue
-                title = node_text(tr.xpath("td[contains(@class, 'text')][1]"))
+                file_name = node_text(tr.xpath("td[contains(@class, 'text')][1]"))
+                title = f"{folder} / {file_name}" if folder else file_name
                 published = MARKETPLANET_DATETIME_RE.match(node_text(tr.xpath("td[@class='date-time']")))
                 entry = {
                     "path": None,
                     "url": f"{origin}/repository/download/{token}",
                     "title": title,
-                    "file_name": title,
+                    "file_name": file_name,
                     "size": parse_size(node_text(tr.xpath("td[contains(@class, 'medium')]"))),
                     "published_at": parse_datetime(published.group(0)).isoformat() if published else None,
                     "role": role(title),
                     "superseded": False,
-                    "state": normalize_space(
-                        tr.xpath("ancestor::div[contains(@class, 'mp_box')][1]//h2").xpath("string()").get()
-                    ),
+                    "state": state,
                 }
                 # The path is from the file's position, as its link changes. Downloads can't be cached.
-                path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{len(tokens):03d}__{title}"))
+                stem = UNSAFE_FILENAME_RE.sub("_", f"{len(tokens):03d}__{file_name}")
+                path = Path(subdirectory, "attachments", stem)
                 request = scrapy.Request(entry["url"], method="POST", meta={"dont_cache": True}, dont_filter=True)
                 files.append((entry, path, request))
         return files
+
+    async def marketplanet_questions(self, response, origin, directory, subdirectory):
+        """Save each question and its answer as text, from its details page. Return their documents."""
+        documents = []
+        for tr in response.xpath("//tr[contains(@class, 'rfxQuestionRow')][@id]"):
+            identity = tr.attrib["id"]
+            answered = MARKETPLANET_DATETIME_RE.match(node_text(tr.xpath("td[2]")))
+            entry = {
+                "path": None,
+                "url": None,
+                "title": f"Pytania i odpowiedzi / {node_text(tr.xpath('td[1]'))}",
+                "file_name": f"{identity}.txt",
+                "size": None,
+                "published_at": parse_datetime(answered.group(0)).isoformat() if answered else None,
+                "role": "qa",
+                "superseded": False,
+                "state": "Pytania i odpowiedzi",
+            }
+            documents.append(entry)
+            # The details page's URL is only in the row's context menu.
+            menu = await self.fetch(
+                scrapy.Request(
+                    f"{origin}/app/rest/contextMenu",
+                    method="POST",
+                    body=json.dumps({"beanName": "noticeRfxQuestionListContextMenuBuilder", "identity": identity}),
+                    headers={"Content-Type": "application/json; charset=utf-8", "Accept": "application/json"},
+                    meta={"dont_cache": True},
+                    dont_filter=True,
+                )
+            )
+            match = MARKETPLANET_QUESTION_RE.search(menu.text) if menu.status == HTTPStatus.OK else None
+            if not match:
+                entry["error"] = f"question unavailable (HTTP {menu.status})"
+                continue
+            entry["url"] = response.urljoin(re.sub(r"\\+/", "/", match.group(1)))
+            page = await self.fetch(entry["url"])
+            if page.status != HTTPStatus.OK:
+                entry["error"] = f"HTTP {page.status}"
+                continue
+            body = marketplanet_question_text(page).encode()
+            path = Path(subdirectory, "questions", f"{identity}.txt")
+            write_bytes(directory / subdirectory / "questions" / f"{identity}.html", page.body)
+            write_bytes(directory / path, body)
+            entry["path"], entry["size"] = str(Path(directory.name, path)), len(body)
+        return documents
 
     async def marketplanet_search(self, origin, references):
         """Return the details URLs of the procedures matching a reference, or None if there are no notice lists."""
@@ -215,3 +280,13 @@ class MarketplanetMixin:
                         urls.append(f"{origin}{details_prefix}{tr.attrib['id']}/details")
         urls = list(dict.fromkeys(urls))
         return urls if len(urls) == 1 else []
+
+
+def marketplanet_question_text(page):
+    """Return a question's details page as "label" and "value" paragraphs, keeping the value's line breaks."""
+    paragraphs = []
+    for fieldset in page.xpath("//fieldset[contains(@class, 'mp_common_field')][span[@class = 'h4span']]"):
+        lines = [normalize_space(text) for text in fieldset.xpath("section//text()[not(ancestor::script)]").getall()]
+        if value := "\n".join(filter(None, lines)):
+            paragraphs.append(f"{normalize_space(fieldset.xpath('string(span)').get())}\n{value}")
+    return "\n\n".join(paragraphs) + "\n"
