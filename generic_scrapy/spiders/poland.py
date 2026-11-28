@@ -158,6 +158,32 @@ def stored(row):
     return any(document.get("path") for document in row["documents"])
 
 
+def compare(row, previous):
+    """Compare a crawled row's files with a manually collected row's, by SHA-256, leaving out notices' copies."""
+
+    def files(r):
+        return {
+            d["sha256"]: d
+            for d in r["documents"]
+            if d.get("sha256") and not {"ted", "notices"} & set(Path(d["path"]).parts)
+        }
+
+    def brief(d):
+        return {key: d.get(key) for key in ("title", "published_at", "after_deadline")}
+
+    crawled, manual = files(row), files(previous)
+    return {
+        "control_id": row["control_id"],
+        "same": len(crawled.keys() & manual.keys()),
+        "only_crawled": sorted(
+            (brief(crawled[sha]) for sha in crawled.keys() - manual.keys()), key=lambda d: d["published_at"] or ""
+        ),
+        "only_manual": sorted(
+            (brief(manual[sha]) for sha in manual.keys() - crawled.keys()), key=lambda d: d["published_at"] or ""
+        ),
+    }
+
+
 class Poland(
     TEDMixin,
     EZamowieniaMixin,
@@ -498,10 +524,14 @@ class Poland(
         if (directory / "manifest.json").exists():
             with (directory / "manifest.json").open(encoding="utf-8") as f:
                 rows = {row["control_id"]: row for row in map(json.loads, f)}
+        comparisons = []
         for row in self.manifest:
             previous = rows.get(row["control_id"])
             if self.groups is None and previous:
                 row["group"] = previous["group"]
+            # A manual row is kept. The comparison lets a person decide whether to adopt the crawled row instead.
+            if previous and previous.get("collection") == "manual" and stored(row):
+                comparisons.append(compare(row, previous))
             rows[row["control_id"]] = merge(row, previous)
         # Splits change, so every row takes its group from the CSV, not only the rows crawled.
         for control_id, group in (self.groups or {}).items():
@@ -527,10 +557,20 @@ class Poland(
                 if row["status"] != "complete"
             ],
             "skipped": [{key: c[key] for key in ("control_id", "group")} for c in self.skipped],
+            "manual_comparison": comparisons,
         }
         (directory / "coverage.json").write_text(json.dumps(coverage, ensure_ascii=False, indent=2), encoding="utf-8")
         for group, counter in coverage["by_group"].items():
             self.logger.info("Coverage %s: %s", group, dict(counter))
+        for c in comparisons:
+            self.logger.info(
+                "Manual row %s: %d files the same, %d only crawled (%d after the deadline), %d only manual",
+                c["control_id"],
+                c["same"],
+                len(c["only_crawled"]),
+                sum(bool(d["after_deadline"]) for d in c["only_crawled"]),
+                len(c["only_manual"]),
+            )
 
     # Per-tender collection, shared by all modes.
 
