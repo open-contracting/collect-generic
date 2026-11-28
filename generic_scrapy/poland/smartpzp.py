@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import scrapy
 
 from generic_scrapy.poland.common import (
+    DOWNLOADS_FALSE_ERROR,
     UNSAFE_FILENAME_RE,
     node_text,
     normalize_space,
@@ -121,7 +122,15 @@ class SmartPZPMixin:
                     "state": None,
                 }
             result["documents"].extend(entries.values())
-            await self.smartpzp_download(procedure_url, cookiejar, view_state, entries, directory, subdirectory)
+            if self.downloads:
+                await self.smartpzp_download(procedure_url, cookiejar, view_state, entries, directory, subdirectory)
+            else:
+                for key, entry in entries.items():
+                    stem = UNSAFE_FILENAME_RE.sub("_", f"{key}__{entry['file_name']}")
+                    if (directory / subdirectory / "attachments" / stem).exists():
+                        entry["path"] = str(Path(directory.name, subdirectory, "attachments", stem))
+                    else:
+                        entry["error"] = DOWNLOADS_FALSE_ERROR
         return result
 
     async def smartpzp_questions(self, response, procedure_url, cookiejar, view_state, directory, subdirectory):

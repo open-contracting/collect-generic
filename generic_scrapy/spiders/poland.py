@@ -16,6 +16,7 @@ import scrapy
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
 from generic_scrapy.poland.common import (
+    DOWNLOADS_FALSE_ERROR,
     HTML_PAGE_ERROR,
     HTML_RE,
     MAX_FILE_SIZE,
@@ -50,7 +51,6 @@ POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
-DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
 RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
 # The start of an e-Zamówienia attachment's file name, its document's objectId.
 EZAMOWIENIA_DOCUMENT_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_\d+)?__")

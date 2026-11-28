@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import pymupdf
 
 HTML_PAGE_ERROR = "HTML page instead of the file"
+DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
 # Design documentation and bills of quantities over this size are recorded but not downloaded (see skippable()).
 SKIPPABLE_FILE_SIZE = 100 * 1000 * 1000
 # Some OPZ archives are several hundred MB.
