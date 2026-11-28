@@ -321,7 +321,7 @@ class Poland(
                 "buyer": row.get("buyer"),
                 "procedure_url": row.get("procedure_url"),
             }
-            if not notices or row.get("missing_identifier") == "yes":
+            if not row.get("procedure_url") and (not notices or row.get("missing_identifier") == "yes"):
                 self.skipped.append(control)
             else:
                 controls.append(control)
