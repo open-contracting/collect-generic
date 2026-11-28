@@ -22,10 +22,12 @@ from generic_scrapy.poland.common import (
     SKIPPABLE_FILE_SIZE,
     TENDER_ID_RE,
     describe_file,
+    file_sha256,
     host,
     parse_datetime,
     require_store,
     same_buyer,
+    save_file,
     skippable,
     text_layer,
     write_bytes,
@@ -531,9 +533,12 @@ class Poland(
 
         for tender_id in tender_ids:
             tender, documents = await self.collect_tender(tender_id, directory / tender_id)
+            prefix = Path(control["control_id"], tender_id)
             for document in documents:
                 if document.get("path"):
-                    document["path"] = str(Path(control["control_id"], tender_id, document["path"]))
+                    document["path"] = str(prefix / document["path"])
+                    if changed := document.get("remote_changed"):
+                        changed["previous_path"] = str(prefix / changed["previous_path"])
             row["documents"].extend(documents)
             row["tender_ids"].append(tender_id)
             if deadline := self.tender_final_deadline(tender):
@@ -709,6 +714,7 @@ class Poland(
     async def download_files(self, directory, files):
         """Download each ``(entry, path, request)``, key documents first, and set the entry's path or error."""
         for entry, path, request in sorted(files, key=lambda f: (f[0]["role"] in MINOR_ROLES, f[0]["size"] or 0)):
+            saved = path
             # Re-runs with the same crawl_time resume, as Marketplanet downloads aren't cached.
             if not (directory / path).exists():
                 size = entry["size"] or 0
@@ -748,10 +754,42 @@ class Poland(
                     )
                     continue
                 write_bytes(directory / path, response.body)
+            elif self.downloads and (version := await self.changed_version(directory, path, request)):
+                saved, entry["remote_changed"] = version
+                entry.pop("text_layer", None)
             entry.pop("skipped", None)
-            if path.suffix.lower() == ".pdf" and "text_layer" not in entry:
-                entry["text_layer"] = text_layer((directory / path).read_bytes())
-            entry["path"] = str(Path(directory.name, path))
+            if saved.suffix.lower() == ".pdf" and "text_layer" not in entry:
+                entry["text_layer"] = text_layer((directory / saved).read_bytes())
+            entry["path"] = str(Path(directory.name, saved))
+
+    async def changed_version(self, directory, path, request):
+        """
+        Return the new version's path and ``remote_changed`` record, if the platform's file differs from the stored.
+
+        The request's meta can have the platform's ``remote_sha256``, or the listed ``remote_size`` and its
+        ``size_tolerance``, the rounding of the displayed size. Without either, a stored file isn't checked.
+        """
+        stored = directory / path
+        if expected := request.meta.get("remote_sha256"):
+            if expected == file_sha256(stored):
+                return None
+        elif (size := request.meta.get("remote_size")) and (tolerance := request.meta.get("size_tolerance")):
+            # A size within the rounding can't tell whether the file changed; one outside it can.
+            if abs(stored.stat().st_size - size) <= tolerance:
+                return None
+        else:
+            return None
+        meta = {"dont_cache": True, "download_timeout": 1800, "max_retry_times": 1, "download_maxsize": MAX_FILE_SIZE}
+        response = await self.fetch_file(request.replace(meta={**request.meta, **meta}))
+        if response.status != HTTPStatus.OK or HTML_RE.match(response.body[:512]):
+            self.logger.warning("Changed on the platform, but the download failed: %s", stored)
+            return None
+        new_path, changed = save_file(directory, path, response.body)
+        if changed:
+            changed["previous_path"] = str(Path(directory.name, changed["previous_path"]))
+            self.logger.warning("Changed on the platform: %s, saved as %s", stored, new_path)
+            return new_path, changed
+        return None
 
     async def zip_contents(self, request, size):
         """Return ``[name, size]`` for each member of a ZIP file, from two small range requests, or None."""

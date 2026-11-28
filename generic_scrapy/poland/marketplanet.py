@@ -21,6 +21,7 @@ from generic_scrapy.poland.common import (
     parse_datetime,
     parse_size,
     role,
+    size_tolerance,
     write_bytes,
 )
 
@@ -54,7 +55,8 @@ MARKETPLANET_HOSTS = (
 )
 # Hosts that show sizes in decimal units (1 MB = 1,000,000 bytes); the others use binary units. Measured against the
 # saved files (2026-11-28): with the wrong base, PKP PLK's sizes are 4.6% too high; with the right one, they differ
-# only by their rounding (two decimal places), so they can't tell whether a file changed by a few bytes.
+# only by their rounding (two decimal places): a size outside it shows that the file changed, one inside it can't
+# tell.
 MARKETPLANET_DECIMAL_HOSTS = ("platformazakupowa.plk-sa.pl",)
 
 
@@ -194,15 +196,14 @@ class MarketplanetMixin:
                 file_name = node_text(tr.xpath("td[contains(@class, 'text')][1]"))
                 title = f"{folder} / {file_name}" if folder else file_name
                 published = MARKETPLANET_DATETIME_RE.match(node_text(tr.xpath("td[@class='date-time']")))
+                size = node_text(tr.xpath("td[contains(@class, 'medium')]"))
+                base = 1000 if host(origin).endswith(MARKETPLANET_DECIMAL_HOSTS) else 1024
                 entry = {
                     "path": None,
                     "url": f"{origin}/repository/download/{token}",
                     "title": title,
                     "file_name": file_name,
-                    "size": parse_size(
-                        node_text(tr.xpath("td[contains(@class, 'medium')]")),
-                        1000 if host(origin).endswith(MARKETPLANET_DECIMAL_HOSTS) else 1024,
-                    ),
+                    "size": parse_size(size, base),
                     "published_at": parse_datetime(published.group(0)).isoformat() if published else None,
                     # The folder only gives the role of a file whose name doesn't, as an SWZ change can hold an OPZ.
                     "role": role(file_name) if role(file_name) != "other" else role(title),
@@ -212,7 +213,8 @@ class MarketplanetMixin:
                 # Downloads can't be cached, as links change.
                 stem = UNSAFE_FILENAME_RE.sub("_", f"{position:03d}__{file_name}")
                 path = Path(subdirectory, "attachments", *([folder_id] if folder_id else []), stem)
-                request = scrapy.Request(entry["url"], method="POST", meta={"dont_cache": True}, dont_filter=True)
+                meta = {"dont_cache": True, "remote_size": entry["size"], "size_tolerance": size_tolerance(size, base)}
+                request = scrapy.Request(entry["url"], method="POST", meta=meta, dont_filter=True)
                 files.append((entry, path, request))
         return files
 

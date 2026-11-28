@@ -2,6 +2,7 @@ __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
 __generated_at__ = "2026-11-21"
 
+import asyncio
 import html
 import io
 import json
@@ -33,6 +34,8 @@ TITLE_REFERENCE_RE = re.compile(r"<TITLE>\s*<P>[^<]*?\bnumer postępowania:?\s*(
 TITLE_RE = re.compile(r"<TITLE>\s*<P>([^<]+)")
 # Some buyers append the lot to the procedure's reference in a lot's identifier, e.g. "ZP.371.48.2024.KCCzęść 1".
 LOT_SUFFIX_RE = re.compile(r"\s*(?:część|cz\.)\s*\w+$", re.IGNORECASE)
+# Seconds to wait before retrying a request that TED's firewall challenged.
+TED_CHALLENGE_DELAYS = (30, 120)
 TED_URL_FIELDS = ("document-url-lot", "document-restricted-url-lot", "submission-url-lot")
 TED_FIELDS = [
     "publication-number",
@@ -140,12 +143,20 @@ class TEDMixin:
         )
 
     async def ted_notice_xml(self, publication_number, notice):
-        """Return the notice's XML and an error. If the WAF blocks it, read it from its OJ S issue's daily package."""
-        response = await self.fetch(self.TED_XML_URL.format(n=publication_number))
-        if response.status == HTTPStatus.OK:
-            return response.text, None
-        if response.status != HTTPStatus.ACCEPTED:
-            return None, None
+        """
+        Return the notice's XML and an error.
+
+        TED's firewall answers too many requests with HTTP 202 (a challenge). Wait and retry, as an OJ S issue's daily
+        package, which also has the notice, is tens of MB.
+        """
+        for delay in (*TED_CHALLENGE_DELAYS, None):
+            response = await self.fetch(self.TED_XML_URL.format(n=publication_number))
+            if response.status == HTTPStatus.OK:
+                return response.text, None
+            if response.status != HTTPStatus.ACCEPTED:
+                return None, None
+            if delay:
+                await asyncio.sleep(delay)
         issue, _, year = (notice.get("ojs-number") or "").partition("/")
         if not issue.isdigit():
             return None, "TED notice XML blocked (HTTP 202), and no OJ S issue"

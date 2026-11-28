@@ -17,6 +17,7 @@ from generic_scrapy.poland.common import (
     node_text,
     parse_datetime,
     role,
+    save_file,
     words_in_order,
     write_bytes,
     zip_info_name,
@@ -228,7 +229,11 @@ class SmartPZPMixin:
                     )
                     continue
                 path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{key}__{entry['file_name']}"))
-                write_bytes(directory / path, body)
+                # The documents are downloaded on every crawl, so keep an earlier version that differs.
+                path, changed = save_file(directory, path, body)
+                if changed:
+                    changed["previous_path"] = str(Path(directory.name, changed["previous_path"]))
+                    entry["remote_changed"] = changed
                 entry["path"] = str(Path(directory.name, path))
                 entry["size"] = len(body)
 

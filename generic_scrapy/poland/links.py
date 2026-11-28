@@ -20,9 +20,9 @@ from generic_scrapy.poland.common import (
     WARSAW,
     host,
     role,
+    save_file,
     skippable,
     text_layer,
-    write_bytes,
 )
 
 GOOGLE_DRIVE_HOSTS = {"drive.google.com", "docs.google.com"}
@@ -126,7 +126,10 @@ class LinksMixin:
                 saved = disposition_name(header) or unquote(PurePosixPath(urlparse(response.url).path).name) or "file"
                 file_entry["file_name"] = PurePosixPath(saved).name
             path = Path(prefix, *(UNSAFE_FILENAME_RE.sub("_", part) for part in PurePosixPath(saved).parts))
-            write_bytes(directory / path, response.body)
+            # The files are downloaded on every crawl, so keep an earlier version that differs.
+            path, changed = save_file(directory, path, response.body)
+            if changed:
+                file_entry["remote_changed"] = changed
             file_entry.pop("skipped", None)
             file_entry["size"] = len(response.body)
             if path.suffix.lower() == ".pdf":

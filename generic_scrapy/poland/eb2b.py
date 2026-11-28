@@ -89,7 +89,10 @@ class EB2BMixin:
                     "state": attachment.get("type_name"),
                 }
                 path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{attachment['id']}__{name}"))
-                files.append((entry, path, self.eb2b_request(entry["url"])))
+                request = self.eb2b_request(entry["url"])
+                # The attachment's file_checksum is its SHA-256.
+                request.meta["remote_sha256"] = attachment.get("file_checksum")
+                files.append((entry, path, request))
                 result["documents"].append(entry)
         await self.download_files(directory, files)
         return result

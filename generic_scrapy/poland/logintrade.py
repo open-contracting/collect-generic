@@ -17,6 +17,7 @@ from generic_scrapy.poland.common import (
     parse_datetime,
     parse_size,
     role,
+    size_tolerance,
     write_bytes,
 )
 from generic_scrapy.poland.marketplanet import MARKETPLANET_DATETIME_RE
@@ -100,8 +101,7 @@ class LogintradeMixin:
                     "url": response.urljoin(href),
                     "title": title,
                     "file_name": title,
-                    # Decimal units (1 KB = 1000 bytes), measured against the saved files (2026-11-28). The size is
-                    # rounded to two decimal places, so it can't tell whether a file changed by a few bytes.
+                    # Decimal units (1 KB = 1000 bytes), measured against the saved files (2026-11-28).
                     "size": parse_size(node_text(div.css(".attachment-size")), 1000),
                     "published_at": (
                         parse_datetime("{2}-{1}-{0} {3}".format(*published.groups())).isoformat()
@@ -113,7 +113,10 @@ class LogintradeMixin:
                     "state": None,
                 }
                 path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{len(hrefs):03d}__{title}"))
-                files.append((entry, path, scrapy.Request(entry["url"], dont_filter=True)))
+                # The size is rounded to two decimal places: one outside the rounding shows that the file changed.
+                tolerance = size_tolerance(node_text(div.css(".attachment-size")), 1000)
+                meta = {"remote_size": entry["size"], "size_tolerance": tolerance}
+                files.append((entry, path, scrapy.Request(entry["url"], meta=meta, dont_filter=True)))
                 result["documents"].append(entry)
         await self.download_files(directory, files)
         return result

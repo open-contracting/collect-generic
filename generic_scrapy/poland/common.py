@@ -400,6 +400,44 @@ def archive_members(path):
     return None
 
 
+def file_sha256(path):
+    """Return a file's SHA-256, as hexadecimal."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def save_file(directory, path, body):
+    """
+    Write a downloaded file, unless the same file is there. Return its path and ``remote_changed`` record, or None.
+
+    If a different file is there, it stays, and the new one is saved beside it with its SHA-256 in its name. Paths are
+    relative to ``directory``.
+    """
+    target = directory / path
+    if not target.exists():
+        write_bytes(target, body)
+        return path, None
+    previous = file_sha256(target)
+    current = hashlib.sha256(body).hexdigest()
+    if previous == current:
+        return path, None
+    versioned = path.with_name(f"{path.stem}__{current[:8]}{path.suffix}")
+    if not (directory / versioned).exists():
+        write_bytes(directory / versioned, body)
+    return versioned, {"previous_path": str(path), "previous_sha256": previous}
+
+
+def size_tolerance(text, base):
+    """Return half the step of a displayed size like ``0.17 MB``, in bytes: how far a file's size can be from it."""
+    if match := re.search(r"[\d,]+(?:[.,](\d+))?\s*(B|KB|MB|GB)\b", text or "", re.IGNORECASE):
+        decimals = len(match.group(1) or "")
+        return base ** ["B", "KB", "MB", "GB"].index(match.group(2).upper()) * 10**-decimals / 2 + 1
+    return None
+
+
 def describe_file(document, path):
     """Set a stored file's ``sha256`` and ``file_size`` on its document, and ``members`` for a ZIP entry point."""
     digest = hashlib.sha256()

@@ -2,6 +2,7 @@ __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
 __generated_at__ = "2026-11-24"
 
+import base64
 import json
 import re
 from http import HTTPStatus
@@ -20,7 +21,10 @@ ZETO_QUERY_LENGTH = 60
 # The platform's public API, as its app (dist/app.js) calls it, under <origin>/api/:
 # - Offers/<id>/Offers: the procedure, with its attachments, whose "hash" is the file's SHA-256 (base64).
 # - Offers/<id>/Attachments/<attachmentUuid>: an attachment's file.
-# - Offers/<id>/Units/<unitUuid>/Questions: the questions, each with its answers and attachments.
+# - Offers/<id>/Units/<unitUuid>/Questions: the questions, each with its answers and attachments. An attachment
+#   with isPublic false (like a bidder's letter of questions) isn't published: without a login, its download
+#   fails (HTTP 500). The spider lists it by name, and it isn't collected by hand either, as the buyer's answers
+#   are public (as text, or as files among the procedure's attachments).
 # - Offers/<id>/AllAttachments: every attachment in one ZIP file.
 # Agreements, Messages, Negotiations and PermissionApplications need a login. They are exchanges between the buyer and
 # a bidder, not documents published to everyone, so the spider doesn't use them.
@@ -59,7 +63,7 @@ class ZetoMixin:
             result["urls"].append(f"{origin}/#/offer/{procedure_id}")
             if deadline := zeto_datetime(procedure.get("offersDate")):
                 result["deadline"] = max(filter(None, [result["deadline"], deadline]))
-            for i, attachment in enumerate(procedure.get("attachments") or [], 1):
+            for attachment in procedure.get("attachments") or []:
                 name = attachment["name"]
                 published = zeto_datetime(attachment.get("addedDate"))
                 entry = {
@@ -73,11 +77,47 @@ class ZetoMixin:
                     "superseded": False,
                     "state": None,
                 }
-                path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{i:03d}__{name}"))
-                files.append((entry, path, scrapy.Request(entry["url"], meta={"dont_cache": True}, dont_filter=True)))
+                stem = UNSAFE_FILENAME_RE.sub("_", f"{attachment['attachmentUuid']}__{name}")
+                path = Path(subdirectory, "attachments", stem)
+                meta = {"dont_cache": True}
+                if attachment.get("hash"):
+                    meta["remote_sha256"] = base64.b64decode(attachment["hash"]).hex()
+                files.append((entry, path, scrapy.Request(entry["url"], meta=meta, dont_filter=True)))
                 result["documents"].append(entry)
+            if unit := procedure.get("unitUuid"):
+                questions = await self.zeto_questions(origin, procedure_id, unit, directory, subdirectory)
+                result["documents"].extend(questions)
         await self.download_files(directory, files)
         return result
+
+    async def zeto_questions(self, origin, procedure_id, unit, directory, subdirectory):
+        """Save the procedure's questions and answers, each as a text document. Return their documents."""
+        response = await self.fetch(f"{origin}/api/Offers/{procedure_id}/Units/{unit}/Questions")
+        if response.status != HTTPStatus.OK:
+            self.logger.warning("ZETO PZP questions unavailable (HTTP %s): %s", response.status, procedure_id)
+            return []
+        write_bytes(directory / subdirectory / "questions.json", response.body)
+        documents = []
+        for question in json.loads(response.body) or []:
+            answers = question.get("answers") or []
+            dates = [d for answer in answers if (d := zeto_datetime(answer.get("answerDate")))]
+            body = zeto_question_text(question).encode()
+            path = Path(subdirectory, "questions", f"{question['uuid']}.txt")
+            write_bytes(directory / path, body)
+            documents.append(
+                {
+                    "path": str(Path(directory.name, path)),
+                    "url": None,
+                    "title": f"Pytania i odpowiedzi / {question.get('title') or ''}".rstrip(" /"),
+                    "file_name": path.name,
+                    "size": len(body),
+                    "published_at": max(dates).isoformat() if dates else None,
+                    "role": "qa",
+                    "superseded": False,
+                    "state": "Pytania i odpowiedzi",
+                }
+            )
+        return documents
 
     async def zeto_search(self, origin, references, title):
         """Return the IDs of the procedures whose number is one of ``references``, among those matching the title."""
@@ -103,3 +143,19 @@ class ZetoMixin:
             for item in json.loads(response.body).get("items") or []
             if alphanumeric(item.get("number")) in expected
         ]
+
+
+def zeto_question_text(question):
+    """Return a question, its answers and its attachments' names, as text."""
+    paragraphs = [
+        f"Data pytania:\n{question.get('askDate') or ''}",
+        f"Temat:\n{question.get('title') or ''}",
+        f"Treść:\n{question.get('question') or ''}",
+    ]
+    for answer in question.get("answers") or []:
+        paragraphs.append(f"Data udzielenia odpowiedzi:\n{answer.get('answerDate') or ''}")
+        paragraphs.append(f"Treść odpowiedzi:\n{answer.get('answer') or ''}")
+    for key, label in (("attachments", "Załączniki do pytania"), ("attachmentsToAnswer", "Załączniki do odpowiedzi")):
+        if names := [a["name"] + ("" if a.get("isPublic") else " (niepubliczny)") for a in question.get(key) or []]:
+            paragraphs.append(f"{label}:\n" + "\n".join(names))
+    return "\n\n".join(paragraphs) + "\n"
