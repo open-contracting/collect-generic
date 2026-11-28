@@ -25,6 +25,7 @@ from generic_scrapy.poland.common import (
     describe_file,
     file_sha256,
     host,
+    manifest_lock,
     parse_datetime,
     require_store,
     same_buyer,
@@ -32,6 +33,7 @@ from generic_scrapy.poland.common import (
     skippable,
     text_layer,
     write_bytes,
+    write_manifest,
     zip_directory,
     zip_members,
 )
@@ -372,6 +374,7 @@ class Poland(
         skip_large=None,
         downloads=None,
         host_max_size=None,
+        concurrent_controls=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -393,7 +396,7 @@ class Poland(
         self.manifest = []
         self.manifest_file = None
         self.draining = False
-        self.control_slots = asyncio.Semaphore(CONCURRENT_CONTROLS)
+        self.control_slots = asyncio.Semaphore(int(concurrent_controls or CONCURRENT_CONTROLS))
         self.skipped = []
         self._yielded = 0
         self._seen = set()
@@ -651,6 +654,12 @@ class Poland(
             return
         self.manifest_file.close()
         directory = self.output_directory()
+        # Crawls of other controls can close at the same time.
+        with manifest_lock(directory):
+            self.merge_manifest(directory)
+
+    def merge_manifest(self, directory):
+        """Merge the crawl's rows into the store's manifest, and write its coverage."""
         rows = {}
         if (directory / "manifest.json").exists():
             with (directory / "manifest.json").open(encoding="utf-8") as f:
@@ -671,8 +680,7 @@ class Poland(
         manifest = sorted(
             rows.values(), key=lambda row: (GROUP_ORDER.get(row["group"], len(GROUP_ORDER)), row["control_id"])
         )
-        with (directory / "manifest.json").open("w", encoding="utf-8") as f:
-            f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in manifest)
+        write_manifest(directory, manifest)
 
         counts = collections.defaultdict(collections.Counter)
         for row in manifest:

@@ -35,7 +35,7 @@ OWNCLOUD_SHARE_RE = re.compile(r"^(.*?)/s/([A-Za-z0-9]+)")
 SHAREPOINT_API_URL = "{web}/_api/web/{method}(decodedurl='{path}')"
 SHAREPOINT_FILE_RE = re.compile(r"GetFileByServerRelativePath\(decodedurl='(.*)'\)/\$value$")
 DISPOSITION_RE = re.compile(r"filename\*\s*=\s*UTF-8''([^;]+)|filename\s*=\s*\"?([^\";]+)\"?", re.IGNORECASE)
-# Bounds the walk of a shared folder.
+# Our own bounds on a shared folder's walk, not a platform's: the largest seen had 1,134 files (2026-11).
 MAX_LINK_DEPTH = 10
 MAX_LINK_FILES = 2000
 

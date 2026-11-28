@@ -4,7 +4,9 @@ __generated_at__ = "2026-11-23"
 
 import bz2
 import collections
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import html
 import json
@@ -451,6 +453,24 @@ def describe_file(document, path):
         document["members"] = members
     else:
         document.pop("members", None)
+
+
+@contextlib.contextmanager
+def manifest_lock(directory):
+    """Hold the store's lock while reading and writing its manifest, so that crawls and scripts don't lose rows."""
+    with (directory / "manifest.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def write_manifest(directory, rows):
+    """Replace the store's manifest with the rows, atomically."""
+    temporary = directory / "manifest.json.tmp"
+    temporary.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    temporary.replace(directory / "manifest.json")
 
 
 def require_store(directory):
