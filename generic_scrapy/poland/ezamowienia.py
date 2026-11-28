@@ -117,17 +117,25 @@ class EZamowieniaMixin:
         result = {
             "buyers": [hit["organizationName"]] if hit.get("organizationName") else [],
             "contract_type": ORDER_TYPES.get(hit.get("orderType")),
+            # Board/Search gives the procedure's current submission term, after any notice changes.
             "deadline": parse_datetime(hit.get("submittingOffersDate")),
         }
+        response = await self.fetch(self.NOTICE_HTML_URL.format(n=quote(hit["noticeNumber"], safe="")))
+        items = []
+        if response.status == HTTPStatus.OK:
+            sections = _parse_announcement_html(response.text)["sections"]
+            items = [item for section in sections for item in section["items"]]
+        # The notice's own term ("8.1.) Termin składania ofert", or "wniosków" for requests to participate).
+        original = next((i["value"] for i in items if (i["label"] or "").startswith("Termin składania")), None)
+        if original and (match := re.match(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?", original)):
+            result["original_deadline"] = parse_datetime(match.group(0))
         if hit.get("tenderId"):
             tender = await self.get_json(self.TENDER_URL.format(id=hit["tenderId"]))
             if isinstance(tender, dict) and tender.get("isProceedingOnPlatform"):
                 return {**result, "tender_id": hit["tenderId"]}
-        response = await self.fetch(self.NOTICE_HTML_URL.format(n=quote(hit["noticeNumber"], safe="")))
         if response.status != HTTPStatus.OK:
             return {**result, "error": f"{notice}: notice body unavailable (HTTP {response.status})"}
         result["bzp_notice"] = {"hit": hit, "body": response.body}
-        items = (item for section in _parse_announcement_html(response.text)["sections"] for item in section["items"])
         result["references"] = [
             item["value"] for item in items if item["label"] == "Numer referencyjny" and item["value"]
         ]
