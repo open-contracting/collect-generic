@@ -3,6 +3,7 @@ __generated_by__ = "claude-code/claude-opus-5-5"
 __generated_at__ = "2026-11-27"
 
 import datetime as dt
+import hashlib
 import json
 import re
 from http import HTTPStatus
@@ -32,6 +33,7 @@ GOOGLE_DRIVE_DOWNLOAD_URL = "https://drive.usercontent.google.com/download?{quer
 GOOGLE_DRIVE_FOLDER_URL = "https://drive.google.com/embeddedfolderview?id={id}"
 OWNCLOUD_SHARE_RE = re.compile(r"^(.*?)/s/([A-Za-z0-9]+)")
 SHAREPOINT_API_URL = "{web}/_api/web/{method}(decodedurl='{path}')"
+SHAREPOINT_FILE_RE = re.compile(r"GetFileByServerRelativePath\(decodedurl='(.*)'\)/\$value$")
 DISPOSITION_RE = re.compile(r"filename\*\s*=\s*UTF-8''([^;]+)|filename\s*=\s*\"?([^\";]+)\"?", re.IGNORECASE)
 # Bounds the walk of a shared folder.
 MAX_LINK_DEPTH = 10
@@ -53,6 +55,16 @@ def drive_date(text):
         return None
 
 
+def link_file_id(url):
+    """Return a stable ID for a file in a shared folder: Google Drive's, or a hash of SharePoint's server path."""
+    query = parse_qs(urlparse(url).query)
+    if host(url) == "drive.usercontent.google.com" and query.get("id"):
+        return query["id"][0]
+    if match := SHAREPOINT_FILE_RE.search(url):
+        return hashlib.sha256(unquote(match.group(1)).replace("''", "'").encode()).hexdigest()[:12]
+    return None
+
+
 def sharepoint_path(path):
     """Quote a server-relative path for the REST API's ``decodedurl`` parameter."""
     return quote(path.replace("'", "''"))
@@ -69,20 +81,33 @@ class LinksMixin:
         """
         url = entry["url"].strip()
         netloc = host(url)
+        # Subfolders whose listing failed, as (path, error).
+        failed = []
         if netloc in GOOGLE_DRIVE_HOSTS:
-            files, error = await self.google_drive_files(url)
+            files, error = await self.google_drive_files(url, failed)
         elif netloc.endswith(".sharepoint.com"):
-            files, error = await self.sharepoint_files(url)
+            files, error = await self.sharepoint_files(url, failed)
         elif match := OWNCLOUD_SHARE_RE.match(url):
             files, error = [(None, f"{match.group(1)}/s/{match.group(2)}/download", None, None)], None
         else:
             files, error = [(None, url, None, None)], None
         if error:
             return [{**entry, "error": error}]
+
+        # A subfolder or files that aren't collected make the row incomplete, so each is a document with an error.
+        entries = [
+            {**entry, "title": f"{entry['title']} / {folder}", "file_name": None, "error": message}
+            for folder, message in failed
+        ]
         if len(files) > MAX_LINK_FILES:
             self.logger.warning("Kept %d of %d files of %s", MAX_LINK_FILES, len(files), url)
-
-        entries = []
+            entries.append(
+                {
+                    **entry,
+                    "file_name": None,
+                    "error": f"{len(files) - MAX_LINK_FILES} of {len(files)} files not collected (the limit)",
+                }
+            )
         for name, file_url, modified, size in files[:MAX_LINK_FILES]:
             file_entry = {
                 **entry,
@@ -125,7 +150,11 @@ class LinksMixin:
                 header = response.headers.get("Content-Disposition", b"").decode("latin-1")
                 saved = disposition_name(header) or unquote(PurePosixPath(urlparse(response.url).path).name) or "file"
                 file_entry["file_name"] = PurePosixPath(saved).name
-            path = Path(prefix, *(UNSAFE_FILENAME_RE.sub("_", part) for part in PurePosixPath(saved).parts))
+            parts = list(PurePosixPath(saved).parts)
+            # A folder's files can share a name once unsafe characters are replaced, or differ only by case.
+            if name and (file_id := link_file_id(file_url)):
+                parts[-1] = f"{file_id}__{parts[-1]}"
+            path = Path(prefix, *(UNSAFE_FILENAME_RE.sub("_", part) for part in parts))
             # The files are downloaded on every crawl, so keep an earlier version that differs.
             path, changed = save_file(directory, path, response.body)
             if changed:
@@ -137,13 +166,13 @@ class LinksMixin:
             file_entry["path"] = str(path)
         return entries
 
-    async def google_drive_files(self, url):
+    async def google_drive_files(self, url, failed):
         """Return ``([(name, download URL, modified, size)], error)`` for a shared Google Drive file or folder."""
         if match := GOOGLE_DRIVE_FILE_RE.search(url):
             return [(None, self.google_drive_download_url(match.group(1)), None, None)], None
         if match := GOOGLE_DRIVE_FOLDER_RE.search(url):
             files = []
-            await self.google_drive_folder(match.group(1), PurePosixPath(), files, set())
+            await self.google_drive_folder(match.group(1), PurePosixPath(), files, set(), failed)
             return files, None if files else "empty or private Google Drive folder"
         if file_id := parse_qs(urlparse(url).query).get("id"):
             return [(None, self.google_drive_download_url(file_id[0]), None, None)], None
@@ -153,23 +182,25 @@ class LinksMixin:
     def google_drive_download_url(file_id):
         return GOOGLE_DRIVE_DOWNLOAD_URL.format(query=urlencode({"id": file_id, "export": "download", "confirm": "t"}))
 
-    async def google_drive_folder(self, folder_id, parent, files, seen):
+    async def google_drive_folder(self, folder_id, parent, files, seen, failed):
         if folder_id in seen or len(parent.parts) > MAX_LINK_DEPTH:
             return
         seen.add(folder_id)
         response = await self.fetch(GOOGLE_DRIVE_FOLDER_URL.format(id=folder_id))
         if response.status != HTTPStatus.OK:
+            if parent.parts:
+                failed.append((str(parent), f"folder listing unavailable (HTTP {response.status})"))
             return
         for item in response.xpath("//div[contains(@class, 'flip-entry')][@id]"):
             href = item.xpath(".//a/@href").get() or ""
             name = (item.xpath(".//div[@class='flip-entry-title']/text()").get() or "").strip()
             modified = drive_date(item.xpath(".//div[@class='flip-entry-last-modified']/div/text()").get())
             if match := GOOGLE_DRIVE_FOLDER_RE.search(href):
-                await self.google_drive_folder(match.group(1), parent / name, files, seen)
+                await self.google_drive_folder(match.group(1), parent / name, files, seen, failed)
             elif match := GOOGLE_DRIVE_FILE_RE.search(href):
                 files.append((str(parent / name), self.google_drive_download_url(match.group(1)), modified, None))
 
-    async def sharepoint_files(self, url):
+    async def sharepoint_files(self, url, failed):
         """Return ``([(name, download URL, modified, size)], error)`` for a SharePoint or OneDrive sharing link."""
         if "/:f:/" not in url:
             return [(None, f"{url}{'&' if '?' in url else '?'}download=1", None, None)], None
@@ -180,10 +211,10 @@ class LinksMixin:
             return [], f"SharePoint link unavailable (HTTP {response.status})"
         web = response.url.split("/_layouts/", 1)[0]
         files = []
-        await self.sharepoint_folder(web, folder[0], PurePosixPath(), files)
+        await self.sharepoint_folder(web, folder[0], PurePosixPath(), files, failed)
         return files, None if files else "empty SharePoint folder"
 
-    async def sharepoint_folder(self, web, folder, parent, files):
+    async def sharepoint_folder(self, web, folder, parent, files, failed):
         if len(parent.parts) > MAX_LINK_DEPTH:
             return
         url = SHAREPOINT_API_URL.format(web=web, method="GetFolderByServerRelativePath", path=sharepoint_path(folder))
@@ -195,6 +226,8 @@ class LinksMixin:
         )
         response = await self.fetch(request)
         if response.status != HTTPStatus.OK:
+            if parent.parts:
+                failed.append((str(parent), f"folder listing unavailable (HTTP {response.status})"))
             return
         data = json.loads(response.body)
         for item in data.get("Files", []):
@@ -203,4 +236,4 @@ class LinksMixin:
             size = int(item["Length"]) if item.get("Length") else None
             files.append((str(parent / item["Name"]), download, item.get("TimeLastModified"), size))
         for item in data.get("Folders", []):
-            await self.sharepoint_folder(web, item["ServerRelativeUrl"], parent / item["Name"], files)
+            await self.sharepoint_folder(web, item["ServerRelativeUrl"], parent / item["Name"], files, failed)
