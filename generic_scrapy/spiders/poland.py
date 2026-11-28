@@ -49,6 +49,8 @@ OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
 DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
+# The start of an e-Zamówienia attachment's file name, its document's objectId.
+EZAMOWIENIA_DOCUMENT_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_\d+)?__")
 # PKP PLK's platform cuts downloads at random points and ignores Range requests, so larger files rarely complete.
 HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1024 * 1024}
 # The end of a ZIP file, which holds its member list unless the archive has thousands of members.
@@ -86,6 +88,27 @@ def extends(document, deadline):
     return not (OPENING_RE.search(text) and published.date() == deadline.date())
 
 
+def notice(document):
+    """Return whether the document is a notice, marked by the crawl, or by its path or URL in older rows."""
+    return bool(
+        document.get("notice")
+        or {"ted", "notices"} & set(Path(document.get("path") or "").parts)
+        or (document.get("url") or "").startswith(("https://ted.europa.eu/", "http://ted.europa.eu/"))
+    )
+
+
+def document_id(document):
+    """Return the platform's ID of an e-Zamówienia document, also in the path of an older row's stored document."""
+    if document.get("document_id"):
+        return document["document_id"]
+    parts = Path(document.get("path") or "").parts
+    if "links" in parts[:-1]:
+        return parts[parts.index("links") + 1]
+    if "attachments" in parts[:-1] and "__" in parts[-1] and EZAMOWIENIA_DOCUMENT_ID_RE.match(parts[-1]):
+        return parts[-1].split("__", 1)[0]
+    return None
+
+
 def merge(row, previous):
     """
     Return the crawled row, with the stored documents of the manifest's row that the crawl didn't store.
@@ -97,18 +120,44 @@ def merge(row, previous):
     if previous.get("collection") == "manual" or (stored(previous) and not stored(row)):
         return previous
 
+    def unique(documents, value):
+        counts = collections.Counter(v for d in documents if (v := value(d)))
+        return {v for v, n in counts.items() if n == 1}
+
+    # An e-Zamówienia document's ID is unique, except a link's, whose files share it. A file's URL is stable on
+    # e-Zamówienia links, eB2B, Zeto and JOSEPHINE; Marketplanet's change with each page view, so they never match, and
+    # SmartPZP's are the procedure's, so they aren't unique.
+    stable_ids = unique(row["documents"], document_id) & unique(previous["documents"], document_id)
+
+    def url(document):
+        return document.get("url")
+
+    stable_urls = unique(row["documents"], url) & unique(previous["documents"], url)
+
     def identities(document):
+        keys = []
+        if (identifier := document_id(document)) in stable_ids:
+            keys.append(("id", identifier))
+        if document.get("url") in stable_urls:
+            keys.append(("url", document["url"]))
         # A title can change, like when a platform's folder is added to it.
-        name = document.get("file_name")
-        return [(document.get("title"), name), (name, document.get("published_at"))]
+        if name := document.get("file_name"):
+            keys.extend([(document.get("title"), name), (name, document.get("published_at"))])
+        else:
+            keys.append((document.get("title"), None))
+        return keys
 
     # A procedure can list several files with the same name.
     old = collections.defaultdict(list)
+    # The stored files of each e-Zamówienia link, which a failed link's single document replaces.
+    links = collections.defaultdict(list)
     reasons = {}
     for document in previous["documents"]:
         if document.get("path"):
             for key in identities(document):
                 old[key].append(document)
+            if "links" in Path(document["path"]).parts:
+                links[document_id(document)].append(document)
         elif document.get("error") and document["error"] != DOWNLOADS_FALSE_ERROR:
             for key in identities(document):
                 reasons.setdefault(key, document["error"])
@@ -124,12 +173,15 @@ def merge(row, previous):
         return None
 
     documents = []
-    filled = collections.Counter()
     for document in row["documents"]:
+        group = links.get(document.get("document_id")) if document.get("error") and not document.get("path") else None
+        if group and not any(id(d) in used for d in group):
+            used.update(id(d) for d in group)
+            documents.extend(group)
+            continue
         previous_document = match(document)
         if not document.get("path") and previous_document:
             documents.append(previous_document)
-            filled[document.get("role"), document.get("title")] += 1
         else:
             if document.get("error") == DOWNLOADS_FALSE_ERROR:
                 # The earlier reason, if any, is more informative. download_pending marks the file for a later crawl.
@@ -146,19 +198,22 @@ def merge(row, previous):
     )
 
     merged = {**row, "documents": documents}
-    merged["files_skipped"] = dict(collections.Counter(d["skipped"] for d in documents if d.get("skipped")))
-    unavailable = []
-    for document in row["key_unavailable"]:
-        if filled[document["role"], document["title"]]:
-            filled[document["role"], document["title"]] -= 1
-        else:
-            unavailable.append(document)
-    merged["key_unavailable"] = unavailable
-    if row["status"] == "partial" and not unavailable:
-        merged["status"], merged["reason"] = "complete", None
-    elif row["status"] == "partial" and (match := re.fullmatch(r"\d+ of (\d+) key files unavailable", row["reason"])):
-        merged["reason"] = f"{len(unavailable)} of {match.group(1)} key files unavailable"
+    # Documents from the manifest's row were flagged against its deadline.
+    if final := parse_datetime(merged.get("bid_deadline_final")):
+        for document in documents:
+            if published := parse_datetime(document.get("published_at")):
+                document["after_deadline"] = published > final
+    else:
+        for document in documents:
+            document.pop("after_deadline", None)
+    merged["first_appeal_at"] = first_appeal_at(documents)
+    set_status(merged, files(documents))
     return merged
+
+
+def files(documents):
+    """Return the documents that are files (saved, failed or skipped), leaving out notices."""
+    return [d for d in documents if (d.get("file_name") or d.get("error") or "skipped" in d) and not notice(d)]
 
 
 def different_buyers(control, resolutions):
@@ -185,7 +240,8 @@ def set_status(row, files):
 
 
 def stored(row):
-    return any(document.get("path") for document in row["documents"])
+    """Return whether the row has a saved file other than a notice."""
+    return any(document.get("path") and not notice(document) for document in row["documents"])
 
 
 def compare(row, previous):
@@ -500,6 +556,8 @@ class Poland(
         notices = self.ted_documents(ted_notices.values())
         if not tender_ids:
             notices.extend(self.bzp_documents(resolutions, directory))
+        for document in notices:
+            document["notice"] = True
         row["documents"].extend(notices)
         if not row["bid_deadline_final"]:
             # A buyer can extend the deadline without a TED notice, so a later document can show a later deadline.
@@ -519,7 +577,7 @@ class Poland(
         files = [
             d
             for d in row["documents"]
-            if (d.get("file_name") or d.get("error") or "skipped" in d) and d not in notices
+            if (d.get("file_name") or d.get("error") or "skipped" in d) and d not in notices and not notice(d)
         ]
         if tender_ids:
             row["source"] = "ezamowienia"

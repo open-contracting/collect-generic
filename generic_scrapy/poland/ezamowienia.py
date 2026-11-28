@@ -223,6 +223,7 @@ class EZamowieniaMixin:
                 "superseded": document.get("tenderDocumentState") == "Deleted",
                 "state": document.get("tenderDocumentState"),
                 "delete_reason": document.get("deleteReason"),
+                "document_id": document.get("objectId"),
             }
             if document.get("tenderDocumentState") == DELETED_AUTOMATICALLY:
                 entry["error"] = "deleted automatically"
@@ -260,6 +261,7 @@ class EZamowieniaMixin:
                 "published_at": notice.get("publicationDate"),
                 "role": "notice" if notice.get("noticeType") == "ContractNotice" else "notice_change",
                 "superseded": False,
+                "notice": True,
             }
             if response.status == HTTPStatus.OK:
                 path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number))
