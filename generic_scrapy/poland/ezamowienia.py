@@ -183,6 +183,7 @@ class EZamowieniaMixin:
             number = notice["hit"]["noticeNumber"]
             path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number) + ".html")
             write_bytes(directory / path, notice["body"])
+            deadline = bzp_deadline(html_text(notice["body"].decode("utf-8", "replace")))
             documents.append(
                 {
                     "path": str(Path(directory.name, path)),
@@ -192,6 +193,7 @@ class EZamowieniaMixin:
                     "published_at": notice["hit"].get("publicationDate"),
                     "role": "notice" if notice["hit"].get("noticeType") == "ContractNotice" else "notice_change",
                     "superseded": False,
+                    "bid_deadline": deadline.isoformat() if deadline else None,
                 }
             )
         return documents
@@ -272,6 +274,8 @@ class EZamowieniaMixin:
                 "notice": True,
             }
             if response.status == HTTPStatus.OK:
+                deadline = bzp_deadline(html_text(response.text))
+                entry["bid_deadline"] = deadline.isoformat() if deadline else None
                 path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number))
                 write_bytes(directory / path.with_suffix(".html"), response.body)
                 write_json(directory / path.with_suffix(".json"), _parse_announcement_html(response.text))
@@ -321,6 +325,33 @@ class EZamowieniaMixin:
                         return data, json.loads(response.headers.get("X-Pagination", b"{}").decode() or "{}")
                     return data
         return (None, {}) if pagination else None
+
+
+# A BZP notice's bid deadline: a notice of change's new term for item 8.1, or a contract notice's 8.1.
+BZP_DATE = r"(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)"
+BZP_CHANGED_DEADLINE_RE = re.compile(
+    rf"8\.1\.?\)?\s*Termin składania (?:ofert|wniosków)[^:]*?Przed zmianą:.*?Po zmianie:\s*{BZP_DATE}", re.DOTALL
+)
+BZP_DEADLINE_RE = re.compile(rf"8\.1\.?\)\s*Termin składania (?:ofert|wniosków)[^:]*:\s*{BZP_DATE}")
+
+
+def html_text(html):
+    """Return an HTML page's text, with whitespace collapsed."""
+    return normalize_space(" ".join(scrapy.Selector(text=html).xpath("//body//text()").getall()))
+
+
+def bzp_deadline(text):
+    """
+    Return the bid deadline that a BZP notice's text sets, or None.
+
+    A notice of change sets one only if it changes item 8.1; then its last change of 8.1 is the new term.
+    """
+    if changes := BZP_CHANGED_DEADLINE_RE.findall(text):
+        return parse_datetime(changes[-1])
+    if "Przed zmianą" in text:
+        return None
+    match = BZP_DEADLINE_RE.search(text)
+    return parse_datetime(match.group(1)) if match else None
 
 
 def _parse_announcement_html(html):
