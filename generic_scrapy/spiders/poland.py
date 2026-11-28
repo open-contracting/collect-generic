@@ -122,8 +122,19 @@ def merge(row, previous):
     """
     if previous is None:
         return row
-    if previous.get("collection") == "manual" or (stored(previous) and not stored(row)):
+    if previous.get("collection") == "manual":
         return previous
+    if stored(previous) and not stored(row):
+        # A crawl that resolved no notice (e.g. a failed TED search) changes nothing. One that found the notices but
+        # stored no file keeps the earlier files, with the notices and deadlines found now.
+        if not any(notice(d) for d in row["documents"]):
+            return previous
+        kept = {**previous, "documents": [d for d in previous["documents"] if not notice(d)]}
+        for key in ("notice_ids", "bid_deadline_original", "bid_deadline_final", "documents_restricted"):
+            if row.get(key):
+                kept[key] = row[key]
+        kept["documents"].extend(d for d in row["documents"] if notice(d))
+        return finish(kept)
 
     def unique(documents, value):
         counts = collections.Counter(v for d in documents if (v := value(d)))
@@ -206,18 +217,46 @@ def merge(row, previous):
         if id(d) not in used and d["path"] not in paths and not notice(d)
     )
 
-    merged = {**row, "documents": documents}
+    return finish({**row, "documents": documents})
+
+
+def finish(row):
+    """Flag the row's documents against its deadline, and set its first appeal and status from all its documents."""
+    documents = row["documents"]
     # Documents from the manifest's row were flagged against its deadline.
-    if final := parse_datetime(merged.get("bid_deadline_final")):
+    if final := parse_datetime(row.get("bid_deadline_final")):
         for document in documents:
             if published := parse_datetime(document.get("published_at")):
                 document["after_deadline"] = published > final
     else:
         for document in documents:
             document.pop("after_deadline", None)
-    merged["first_appeal_at"] = first_appeal_at(documents)
-    set_status(merged, files(documents))
-    return merged
+    row["first_appeal_at"] = first_appeal_at(documents)
+    set_status(row, files(documents))
+    return row
+
+
+def first_notice_deadline(documents, notice_ids):
+    """
+    Return the bid deadline of the procedure's first contract notice that has one, or None.
+
+    Only notices of the kind the control cites (TED or BZP) count, as a row can also hold another procedure's notices.
+    Among notices published the same day (a notice's versions, or lots), the earliest deadline counts.
+    """
+    ted = any("BZP" not in n for n in notice_ids)
+    bzp = any("BZP" in n for n in notice_ids)
+    notices = [
+        d
+        for d in documents
+        if d.get("bid_deadline")
+        and notice(d)
+        and (ted if (d.get("url") or "").startswith("https://ted.europa.eu/") else bzp)
+    ]
+    days = [(d.get("published_at") or "")[:10] for d in notices if d.get("role") == "notice"]
+    if not days:
+        return None
+    # Notices published the first day can be labelled notice_change, like a second lot's contract notice.
+    return min(parse_datetime(d["bid_deadline"]) for d in notices if (d.get("published_at") or "")[:10] == min(days))
 
 
 def files(documents):
@@ -583,6 +622,9 @@ class Poland(
         for document in notices:
             document["notice"] = True
         row["documents"].extend(notices)
+        # The deadline first announced, as a control can cite a later notice of its procedure.
+        if first := first_notice_deadline(row["documents"], row["notice_ids"]):
+            row["bid_deadline_original"] = first.isoformat()
         if not row["bid_deadline_final"]:
             # A buyer can extend the deadline without a TED notice, so a later document can show a later deadline.
             notice_deadline = deadlines[-1] if deadlines else parse_datetime(row["bid_deadline_original"])
