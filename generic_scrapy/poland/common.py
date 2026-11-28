@@ -21,9 +21,9 @@ import pymupdf
 
 HTML_PAGE_ERROR = "HTML page instead of the file"
 # Design documentation and bills of quantities over this size are recorded but not downloaded (see skippable()).
-SKIPPABLE_FILE_SIZE = 100 * 1024 * 1024
+SKIPPABLE_FILE_SIZE = 100 * 1000 * 1000
 # Some OPZ archives are several hundred MB.
-MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024
+MAX_FILE_SIZE = 2 * 1000 * 1000 * 1000
 HTML_RE = re.compile(rb"\s*(?:<!--.*?-->\s*)*<(?:!doctype html|html|head)\b", re.IGNORECASE | re.DOTALL)
 UNSAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 TENDER_ID_RE = re.compile(r"ocds-148610-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

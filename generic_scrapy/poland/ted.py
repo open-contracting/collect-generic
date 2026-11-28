@@ -110,6 +110,9 @@ class TEDMixin:
             "published": parse_datetime(notice.get("publication-date")),
         }
 
+        # Only a restricted URL (BT-615, eForms) means the documents need access, like an account or a request.
+        if notice.get("document-restricted-url-lot") and not notice.get("document-url-lot"):
+            result["documents_restricted"] = True
         urls = next(([u for u in notice.get(field) or [] if u] for field in TED_URL_FIELDS if notice.get(field)), [])
         if not urls:
             xml, error = await self.ted_notice_xml(publication_number, notice)

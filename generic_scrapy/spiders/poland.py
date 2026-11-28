@@ -49,10 +49,11 @@ OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
 DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
+RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
 # The start of an e-Zamówienia attachment's file name, its document's objectId.
 EZAMOWIENIA_DOCUMENT_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_\d+)?__")
 # PKP PLK's platform cuts downloads at random points and ignores Range requests, so larger files rarely complete.
-HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1024 * 1024}
+HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1000 * 1000}
 # The end of a ZIP file, which holds its member list unless the archive has thousands of members.
 ZIP_TAIL_SIZE = 64 * 1024
 # Controls collected at a time, in priority order. They share the per-domain download slots.
@@ -229,14 +230,21 @@ def different_buyers(control, resolutions):
 
 
 def set_status(row, files):
-    """Set the status from the files other than notices, if any is saved. Files are key unless ``skipped``."""
-    key = [d for d in files if not d.get("skipped")]
+    """
+    Set the status from the files other than notices, if any is saved.
+
+    Files are key unless ``skipped`` or ``superseded`` (a version the buyer deleted or replaced). If a notice restricts
+    the procurement documents, the platform's public page may not list them, so the row can't be complete.
+    """
+    key = [d for d in files if not d.get("skipped") and not d.get("superseded")]
     unavailable = [d for d in key if not d.get("path") and not d.get("after_deadline")]
     row["files_skipped"] = dict(collections.Counter(d["skipped"] for d in files if d.get("skipped")))
     row["key_unavailable"] = [{"role": d["role"], "title": d["title"]} for d in unavailable]
     if any(d.get("path") for d in key):
         row["status"] = "partial" if unavailable else "complete"
         row["reason"] = f"{len(unavailable)} of {len(key)} key files unavailable" if unavailable else None
+        if row.get("documents_restricted") and row["status"] == "complete":
+            row["status"], row["reason"] = "partial", RESTRICTED_REASON
 
 
 def stored(row):
@@ -371,7 +379,7 @@ class Poland(
         # In MB, for every host with a limit, like PKP PLK's.
         self.host_max_file_size = HOST_MAX_FILE_SIZE
         if host_max_size:
-            self.host_max_file_size = dict.fromkeys(HOST_MAX_FILE_SIZE, int(host_max_size) * 1024 * 1024)
+            self.host_max_file_size = dict.fromkeys(HOST_MAX_FILE_SIZE, int(host_max_size) * 1000 * 1000)
         self.platforms = PLATFORMS if platforms is None else {name for name in platforms.split(",") if name}
         if unknown := self.platforms - PLATFORMS:
             raise ValueError(f"unknown platforms: {', '.join(sorted(unknown))}")
@@ -504,6 +512,8 @@ class Poland(
         }
         resolutions = [await self.resolve(notice) for notice in control["notices"]]
         row["contract_type"] = next((r["contract_type"] for r in resolutions if r.get("contract_type")), None)
+        if any(r.get("documents_restricted") for r in resolutions):
+            row["documents_restricted"] = True
         if reason := different_buyers(control, resolutions):
             row["reason"] = reason
             self.log_row(row)
@@ -710,7 +720,7 @@ class Poland(
                     entry["error"] = "not downloaded (over 2 GB)"
                     continue
                 if size > (limit := self.host_max_file_size.get(host(request.url), MAX_FILE_SIZE)):
-                    entry["error"] = f"not downloaded (over {limit // 1024 // 1024} MB on this platform)"
+                    entry["error"] = f"not downloaded (over {limit // 1000 // 1000} MB on this platform)"
                     continue
                 if not self.downloads:
                     entry["error"] = DOWNLOADS_FALSE_ERROR
