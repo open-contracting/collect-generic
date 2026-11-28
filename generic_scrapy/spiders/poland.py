@@ -197,12 +197,13 @@ def merge(row, previous):
                 document["error"] = reason or document["error"]
                 document["download_pending"] = True
             documents.append(document)
-    # Documents that the platform no longer lists, unless the crawl stored their file again.
+    # Documents that the platform no longer lists, unless the crawl stored their file again. Notices are found again on
+    # every crawl, so one that the crawl didn't find isn't the procedure's.
     paths = {d["path"] for d in documents if d.get("path")}
     documents.extend(
         d
         for d in {id(d): d for remaining in old.values() for d in remaining}.values()
-        if id(d) not in used and d["path"] not in paths
+        if id(d) not in used and d["path"] not in paths and not notice(d)
     )
 
     merged = {**row, "documents": documents}
