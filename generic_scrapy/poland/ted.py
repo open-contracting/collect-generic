@@ -215,6 +215,7 @@ class TEDMixin:
                 notice_role = "notice_change"
             else:
                 notice_role = "other"
+            deadline = self.ted_deadline(notice)
             documents.append(
                 {
                     "path": None,
@@ -223,16 +224,29 @@ class TEDMixin:
                     "published_at": notice.get("publication-date"),
                     "role": notice_role,
                     "superseded": False,
+                    # The notice's own bid deadline, as a later notice can change it.
+                    "bid_deadline": deadline.isoformat() if deadline else None,
                 }
             )
         return documents
 
-    async def save_ted_notices(self, documents, directory):
-        """Save the Polish PDF of each TED notice published before the bid deadline."""
+    async def save_ted_notices(self, documents, directory, notices):
+        """
+        Save each TED notice's XML, and the Polish PDF of each published before the bid deadline.
+
+        ``notices`` are the notices' search results, by publication number. The XML is the notice's data in full
+        (eForms, or TED's earlier schema), for exact fields; the PDF is the text that reaches the model.
+        """
         for document in documents:
+            number = document["url"].rsplit("/", 1)[1]
+            if not document.get("data_path") and (notice := notices.get(number)):
+                xml, _ = await self.ted_notice_xml(number, notice)
+                if xml:
+                    path = Path("ted", f"{number}.xml")
+                    write_bytes(directory / path, xml.encode())
+                    document["data_path"] = str(Path(directory.name, path))
             if document["path"] or document.get("after_deadline"):
                 continue
-            number = document["url"].rsplit("/", 1)[1]
             document["file_name"] = f"{number}.pdf"
             response = await self.fetch(self.TED_PDF_URL.format(n=number), cache=True)
             if response.status != HTTPStatus.OK:

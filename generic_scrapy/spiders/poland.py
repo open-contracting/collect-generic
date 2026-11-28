@@ -239,7 +239,8 @@ def set_status(row, files):
     Set the status from the files other than notices, if any is saved.
 
     Files are key unless ``skipped`` or ``superseded`` (a version the buyer deleted or replaced). If a notice restricts
-    the procurement documents, the platform's public page may not list them, so the row can't be complete.
+    the procurement documents and no file published before the deadline is stored, the platform's public page may not
+    list them, so the row isn't complete. (Many buyers give a public platform as the restricted URL.)
     """
     key = [d for d in files if not d.get("skipped") and not d.get("superseded")]
     unavailable = [d for d in key if not d.get("path") and not d.get("after_deadline")]
@@ -248,7 +249,8 @@ def set_status(row, files):
     if any(d.get("path") for d in key):
         row["status"] = "partial" if unavailable else "complete"
         row["reason"] = f"{len(unavailable)} of {len(key)} key files unavailable" if unavailable else None
-        if row.get("documents_restricted") and row["status"] == "complete":
+        before_deadline = any(d.get("path") and not d.get("after_deadline") for d in key)
+        if row.get("documents_restricted") and row["status"] == "complete" and not before_deadline:
             row["status"], row["reason"] = "partial", RESTRICTED_REASON
 
 
@@ -588,7 +590,8 @@ class Poland(
                 if published := parse_datetime(document.get("published_at")):
                     document["after_deadline"] = published > final
         row["first_appeal_at"] = first_appeal_at(row["documents"])
-        await self.save_ted_notices(notices, directory)
+        ted = [d for d in notices if (d.get("url") or "").startswith("https://ted.europa.eu/")]
+        await self.save_ted_notices(ted, directory, ted_notices)
 
         # A link to another site has no file name, but counts as a file that wasn't downloaded. Notices alone don't
         # make a procedure's documents found.
