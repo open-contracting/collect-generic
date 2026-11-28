@@ -32,6 +32,10 @@ MARKETPLANET_DETAILS_RE = re.compile(r"/demand/(?:notice/public/)?\d+/(?:notice/
 MARKETPLANET_DATETIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
 MARKETPLANET_STATUSES = ("current", "during", "expired")
 MARKETPLANET_FOLDER_XPATH = "//a[contains(@href, 'details?folder=')]"
+# PKP PLK's platform answers a failed page view with HTTP 200 and an error page ("Próba wykonania akcji zakończyła się
+# niepowodzeniem", the action failed) that links error.css.
+MARKETPLANET_ERROR_PAGE_RE = re.compile(rb"/css/error\.css|niepowodzeniem")
+MARKETPLANET_PAGE_ATTEMPTS = 3
 # The details action in the context menu of a question in a procedure's "Pytania i odpowiedzi" table.
 MARKETPLANET_QUESTION_RE = re.compile(r"window\.open\('([^']+outer_details_supplierQnA[^']+)'")
 # The most days between a TED notice's publication and the start of the Marketplanet procedure found by its title.
@@ -77,7 +81,7 @@ class MarketplanetMixin:
         files = []
         procedures = []
         for details_url in details_urls:
-            response = await self.fetch(details_url)
+            response = await self.marketplanet_page(details_url)
             if response.status != HTTPStatus.OK or not MARKETPLANET_DETAILS_RE.search(response.url):
                 result["error"] = f"procedure page unavailable (HTTP {response.status})"
                 continue
@@ -94,13 +98,32 @@ class MarketplanetMixin:
 
             # The procedure's folders (like the results) are subpages, with the same files table.
             pages = [("procedure", response)]
-            for href in dict.fromkeys(response.xpath(f"{MARKETPLANET_FOLDER_XPATH}/@href").getall()):
-                folder = re.search(r"folder=(\w+)", href).group(1)
-                folder_response = await self.fetch(response.urljoin(href))
+            failed = []
+            for a in {a.attrib["href"]: a for a in response.xpath(MARKETPLANET_FOLDER_XPATH)}.values():
+                folder = re.search(r"folder=(\w+)", a.attrib["href"]).group(1)
+                folder_response = await self.marketplanet_page(response.urljoin(a.attrib["href"]))
                 if folder_response.status == HTTPStatus.OK:
                     pages.append((f"procedure-{folder}", folder_response))
+                else:
+                    # The folder's files are missing, so the row can't be complete. merge() keeps those stored before.
+                    failed.append(
+                        {
+                            "path": None,
+                            "url": folder_response.url,
+                            "title": node_text(a),
+                            "file_name": None,
+                            "size": None,
+                            "published_at": None,
+                            "role": role(node_text(a)),
+                            "superseded": False,
+                            "state": None,
+                            "error": f"folder page unavailable (HTTP {folder_response.status})",
+                            "folder_path": str(Path(directory.name, subdirectory, "attachments", folder)),
+                        }
+                    )
             for name, page in pages:
                 write_bytes(directory / subdirectory / f"{name}.html", page.body)
+            result["documents"].extend(failed)
             procedure_files = self.marketplanet_files(pages, origin, subdirectory)
             procedures.append((subdirectory, [(name, page.url) for name, page in pages]))
             files.extend(procedure_files)
@@ -115,8 +138,10 @@ class MarketplanetMixin:
                 break
             retry = []
             for subdirectory, page_urls in procedures:
-                pages = [(name, await self.fetch(page_url)) for name, page_url in page_urls]
+                pages = [(name, await self.marketplanet_page(page_url)) for name, page_url in page_urls]
                 pages = [(name, page) for name, page in pages if page.status == HTTPStatus.OK]
+                if not pages or pages[0][0] != "procedure":
+                    continue
                 for _, path, request in self.marketplanet_files(pages, origin, subdirectory):
                     if entry := expired.get(path):
                         entry.pop("error")
@@ -125,11 +150,22 @@ class MarketplanetMixin:
             await self.download_files(directory, retry)
         return result
 
+    async def marketplanet_page(self, url):
+        """Return a page, retrying a failed view. A failed view's status is 0 if it's the platform's error page."""
+        for _ in range(MARKETPLANET_PAGE_ATTEMPTS):
+            response = await self.fetch(scrapy.Request(url, meta={"dont_cache": True}, dont_filter=True))
+            if response.status == HTTPStatus.OK and MARKETPLANET_ERROR_PAGE_RE.search(response.body[:4096]):
+                response = response.replace(status=0)
+            if response.status == HTTPStatus.OK:
+                break
+        return response
+
     def marketplanet_files(self, pages, origin, subdirectory):
         """
         Return the ``(entry, path, request)`` of each file in the pages' files tables, titled with their folder.
 
-        ``pages`` is the procedure page, then its folders' pages.
+        ``pages`` is the procedure page, then its folders' pages. A file's path is from its position on its page, as
+        its link changes, so that a folder that fails to load doesn't change other folders' paths.
         """
         files = []
         tokens = set()
@@ -140,7 +176,9 @@ class MarketplanetMixin:
         box = "ancestor::div[contains(@class, 'mp_box')][1]//h2"
         folder_boxes = {normalize_space(a.xpath(box).xpath("string()").get()) for a in links}
         for name, page in pages:
-            folder = folders.get(name.removeprefix("procedure-"))
+            folder_id = name.removeprefix("procedure-") if name != "procedure" else None
+            folder = folders.get(folder_id)
+            position = 0
             for tr in page.xpath("//tr[.//input[contains(@name, 'selectedFile')]]"):
                 state = normalize_space(tr.xpath(box).xpath("string()").get())
                 if name != "procedure" and state not in folder_boxes:
@@ -149,6 +187,7 @@ class MarketplanetMixin:
                 if token in tokens:
                     continue
                 tokens.add(token)
+                position += 1
                 # A folder's files are read from its subpage. Skip it after numbering it, to keep the files' paths.
                 if tr.xpath(f".{MARKETPLANET_FOLDER_XPATH}"):
                     continue
@@ -170,9 +209,9 @@ class MarketplanetMixin:
                     "superseded": False,
                     "state": state,
                 }
-                # The path is from the file's position, as its link changes. Downloads can't be cached.
-                stem = UNSAFE_FILENAME_RE.sub("_", f"{len(tokens):03d}__{file_name}")
-                path = Path(subdirectory, "attachments", stem)
+                # Downloads can't be cached, as links change.
+                stem = UNSAFE_FILENAME_RE.sub("_", f"{position:03d}__{file_name}")
+                path = Path(subdirectory, "attachments", *([folder_id] if folder_id else []), stem)
                 request = scrapy.Request(entry["url"], method="POST", meta={"dont_cache": True}, dont_filter=True)
                 files.append((entry, path, request))
         return files

@@ -176,6 +176,9 @@ def merge(row, previous):
     documents = []
     for document in row["documents"]:
         group = links.get(document.get("document_id")) if document.get("error") and not document.get("path") else None
+        if folder := document.get("folder_path"):
+            # A platform folder whose page failed keeps the files stored from it.
+            group = [d for d in previous["documents"] if d.get("path", "").startswith(f"{folder}/")] or None
         if group and not any(id(d) in used for d in group):
             used.update(id(d) for d in group)
             documents.extend(group)
