@@ -305,4 +305,10 @@ def same_procedure(notice, other):
         return True
     if reference and reference == other.get("internal-identifier-proc"):
         return True
+    # A buyer can reuse the identifier and title for a procedure run again, under a new reference number (KIO_64_26).
+    # A later notice can correct the reference, but a notice whose deadline passed before this one was published
+    # belongs to an earlier procedure.
+    deadline, published = TEDMixin.ted_deadline(other), parse_datetime(notice.get("publication-date"))
+    if reference and other.get("internal-identifier-proc") and deadline and published and deadline < published:
+        return False
     return bool(titles & {compact(title) for title in (other.get("title-proc") or {}).values()})
