@@ -189,6 +189,7 @@ def stored(row):
 def compare(row, previous):
     """Compare a crawled row's files with a manually collected row's, by SHA-256, leaving out notices' copies."""
 
+    # A manual row keeps the crawl's notices, and TED generates a notice's PDF on each download, changing its SHA-256.
     def files(r):
         return {
             d["sha256"]: d
