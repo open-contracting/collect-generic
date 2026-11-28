@@ -15,6 +15,7 @@ import scrapy
 from generic_scrapy.poland.common import (
     UNSAFE_FILENAME_RE,
     node_text,
+    normalize_space,
     parse_datetime,
     role,
     save_file,
@@ -29,6 +30,10 @@ SMARTPZP_DATETIME_RE = re.compile(r"(\d{2})-(\d{2})-(\d{4}) (\d{2}:\d{2})")
 SMARTPZP_FORM = "postepowanieTabs:listaDokumentowForm"
 SMARTPZP_TABLE = f"{SMARTPZP_FORM}:listaDokumentowTabela"
 SMARTPZP_ROWS = 10
+# The questions and answers ("Korespondencja"). A row's question and answer render in a panel when the row is selected.
+SMARTPZP_QA_FORM = "postepowanieTabs:korespForm"
+SMARTPZP_QA_TABLE = f"{SMARTPZP_QA_FORM}:tableKorespondencja"
+SMARTPZP_QA_PANEL = f"{SMARTPZP_QA_FORM}:korespPytIOdp"
 # The most documents downloaded in one archive.
 SMARTPZP_BATCH = 20
 
@@ -70,6 +75,9 @@ class SmartPZPMixin:
                 result["deadline"] = max(filter(None, [result["deadline"], deadline]))
 
             view_state = response.xpath("//input[@name = 'javax.faces.ViewState']/@value").get()
+            result["documents"].extend(
+                await self.smartpzp_questions(response, procedure_url, cookiejar, view_state, directory, subdirectory)
+            )
             rows = response.xpath(f"//tbody[@id = '{SMARTPZP_TABLE}_data']/tr[@data-rk]")
             for first in range(SMARTPZP_ROWS, int(match.group(1)), SMARTPZP_ROWS):
                 page = await self.fetch(
@@ -115,6 +123,85 @@ class SmartPZPMixin:
             result["documents"].extend(entries.values())
             await self.smartpzp_download(procedure_url, cookiejar, view_state, entries, directory, subdirectory)
         return result
+
+    async def smartpzp_questions(self, response, procedure_url, cookiejar, view_state, directory, subdirectory):
+        """Save each question and its answer as text, from the panel that selecting its row renders."""
+        match = re.search(r'tableKorespondencja",\{.*?rowCount:(\d+)', response.text)
+        rows = response.xpath(f"//tbody[@id = '{SMARTPZP_QA_TABLE}_data']/tr[@data-rk]")
+        for first in range(SMARTPZP_ROWS, int(match.group(1)) if match else 0, SMARTPZP_ROWS):
+            page = await self.fetch(
+                self.smartpzp_request(
+                    procedure_url,
+                    cookiejar,
+                    {
+                        "javax.faces.partial.ajax": "true",
+                        "javax.faces.source": SMARTPZP_QA_TABLE,
+                        "javax.faces.partial.execute": SMARTPZP_QA_TABLE,
+                        "javax.faces.partial.render": SMARTPZP_QA_TABLE,
+                        SMARTPZP_QA_TABLE: SMARTPZP_QA_TABLE,
+                        f"{SMARTPZP_QA_TABLE}_pagination": "true",
+                        f"{SMARTPZP_QA_TABLE}_first": str(first),
+                        f"{SMARTPZP_QA_TABLE}_rows": str(SMARTPZP_ROWS),
+                        f"{SMARTPZP_QA_TABLE}_encodeFeature": "true",
+                        SMARTPZP_QA_FORM: SMARTPZP_QA_FORM,
+                        "javax.faces.ViewState": view_state,
+                    },
+                )
+            )
+            rows.extend(smartpzp_update(page, SMARTPZP_QA_TABLE).xpath("//tr[@data-rk]"))
+        documents = []
+        for tr in rows:
+            key = tr.attrib["data-rk"]
+            # The selection box, the question's date, its subject, its document and the answer's date.
+            _, asked, subject, _, answer_date = ([node_text(td) for td in tr.xpath("td")] + [""] * 5)[:5]
+            cells = [node_text(td) for td in tr.xpath("td")]
+            answered = SMARTPZP_DATETIME_RE.match(answer_date)
+            entry = {
+                "path": None,
+                "url": None,
+                "title": f"Pytania i odpowiedzi / {subject} {asked}".strip(),
+                "file_name": f"{key}.txt",
+                "size": None,
+                "published_at": (
+                    parse_datetime("{2}-{1}-{0} {3}".format(*answered.groups())).isoformat() if answered else None
+                ),
+                "role": "qa",
+                "superseded": False,
+                "state": "Pytania i odpowiedzi",
+            }
+            documents.append(entry)
+            selected = await self.fetch(
+                self.smartpzp_request(
+                    procedure_url,
+                    cookiejar,
+                    {
+                        "javax.faces.partial.ajax": "true",
+                        "javax.faces.source": SMARTPZP_QA_TABLE,
+                        "javax.faces.partial.execute": SMARTPZP_QA_TABLE,
+                        "javax.faces.partial.render": SMARTPZP_QA_PANEL,
+                        "javax.faces.behavior.event": "rowSelect",
+                        "javax.faces.partial.event": "rowSelect",
+                        f"{SMARTPZP_QA_TABLE}_instantSelection": key,
+                        f"{SMARTPZP_QA_TABLE}_selection": key,
+                        SMARTPZP_QA_FORM: SMARTPZP_QA_FORM,
+                        "javax.faces.ViewState": view_state,
+                    },
+                )
+            )
+            panel = re.search(
+                rf'<update id="{re.escape(SMARTPZP_QA_PANEL)}"><!\[CDATA\[(.*?)\]\]></update>',
+                selected.text if selected.status == HTTPStatus.OK else "",
+                re.DOTALL,
+            )
+            if not panel:
+                entry["error"] = f"question unavailable (HTTP {selected.status})"
+                continue
+            body = smartpzp_question_text(cells, scrapy.Selector(text=panel.group(1))).encode()
+            path = Path(subdirectory, "questions", f"{key}.txt")
+            write_bytes(directory / subdirectory / "questions" / f"{key}.html", panel.group(1).encode())
+            write_bytes(directory / path, body)
+            entry["path"], entry["size"] = str(Path(directory.name, path)), len(body)
+        return documents
 
     async def smartpzp_search(self, buyer, references, cookiejar):
         """Return the URLs of the buyer's procedures, finished or not, whose number is one of ``references``."""
@@ -284,3 +371,22 @@ def smartpzp_update(response, component):
         re.DOTALL,
     )
     return scrapy.Selector(text=f"<table><tbody>{match.group(1)}</tbody></table>" if match else "<table></table>")
+
+
+def smartpzp_question_text(cells, panel):
+    """
+    Return a question and its answer as text, with the row's dates and subject.
+
+    A message's attachment is noted, not downloaded: the buyer also publishes its answers in the documents table.
+    """
+    labels = ("Data pytania", "Dotyczy", "Dokument", "Data odpowiedzi")
+    paragraphs = [f"{label}:\n{value}" for label, value in zip(labels, cells[1:], strict=False) if value]
+    for message in panel.xpath("//div[contains(@class, 'pzp-message')]"):
+        title = normalize_space(message.xpath("string(.//div[@class = 'title'])").get())
+        author = normalize_space(message.xpath("string(.//div[@class = 'user-name'])").get())
+        lines = [normalize_space(text) for text in message.xpath(".//div[@class = 'talk-text']//text()").getall()]
+        text = "\n".join(filter(None, lines))
+        if message.xpath(".//a[contains(@class, 'appendix')]"):
+            text = f"{text}\n[załącznik]".strip()
+        paragraphs.append(f"{title} ({author}):\n{text}")
+    return "\n\n".join(paragraphs) + "\n"
