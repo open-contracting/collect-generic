@@ -433,11 +433,11 @@ class BrowserUserAgentMiddleware:
             request.headers["User-Agent"] = BROWSER_USER_AGENT
 
 
-def parse_size(text):
-    """Parse a file size like ``731 KB`` or ``0.64 MB`` to bytes."""
+def parse_size(text, base=1024):
+    """Parse a file size like ``731 KB`` or ``0.64 MB`` to bytes, with ``base`` bytes to the KB (1000 or 1024)."""
     if match := re.search(r"([\d.,]+)\s*(B|KB|MB|GB)\b", text or "", re.IGNORECASE):
         return int(
-            float(match.group(1).replace(",", ".")) * 1024 ** ["B", "KB", "MB", "GB"].index(match.group(2).upper())
+            float(match.group(1).replace(",", ".")) * base ** ["B", "KB", "MB", "GB"].index(match.group(2).upper())
         )
     return None
 

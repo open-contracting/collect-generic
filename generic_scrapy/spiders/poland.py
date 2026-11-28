@@ -55,6 +55,8 @@ HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1024 * 1024}
 ZIP_TAIL_SIZE = 64 * 1024
 # Controls collected at a time, in priority order. They share the per-domain download slots.
 CONCURRENT_CONTROLS = 8
+# Runs older than this are deleted, unless they hold a control's latest row.
+RUNS_KEPT_DAYS = 30
 PRIORITY_GROUPS = [
     ("cn_test", lambda row: row.get("cn_split") == "test"),
     ("art124_test", lambda row: row.get("art124_split") == "test"),
@@ -189,7 +191,8 @@ def stored(row):
 def compare(row, previous):
     """Compare a crawled row's files with a manually collected row's, by SHA-256, leaving out notices' copies."""
 
-    # A manual row keeps the crawl's notices, and TED generates a notice's PDF on each download, changing its SHA-256.
+    # A manual row keeps the crawl's notices. TED caches each notice's PDF for a while and renders it again with a
+    # new CreationDate and /ID, changing its SHA-256.
     def files(r):
         return {
             d["sha256"]: d
@@ -347,6 +350,19 @@ class Poland(
     # Default and date modes.
 
     # notice_numbers mode.
+
+    def prune_runs(self, directory):
+        """Delete runs older than ``RUNS_KEPT_DAYS``, keeping any that holds a control's latest row."""
+        cutoff = (self.crawl_time - dt.timedelta(days=RUNS_KEPT_DAYS)).strftime("%Y%m%d_%H%M%S")
+        seen = set()
+        # The file names are the crawls' start times, so they sort from newest to oldest in reverse.
+        for path in sorted(directory.glob("*.jsonl"), reverse=True):
+            with path.open(encoding="utf-8") as f:
+                controls = {json.loads(line)["control_id"] for line in f if line.strip()}
+            if path.stem < cutoff and controls <= seen:
+                self.logger.info("Deleting %s: old, and each of its controls has a later row", path)
+                path.unlink()
+            seen |= controls
 
     def output_directory(self):
         return require_store(Path(self.settings["FILES_STORE"], self.output))
@@ -602,6 +618,7 @@ class Poland(
             },
         }
         (directory / "coverage.json").write_text(json.dumps(coverage, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.prune_runs(directory / "runs")
         for group, counter in coverage["by_group"].items():
             self.logger.info("Coverage %s: %s", group, dict(counter))
         for c in comparisons:

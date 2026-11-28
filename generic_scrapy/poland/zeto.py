@@ -17,6 +17,13 @@ ZETO_HOSTS = ("zamowienia.olsztyn.eu", "przetargi.lubelskie.straz.gov.pl")
 ZETO_OFFER_RE = re.compile(r"#/offer/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 # The longest title search.
 ZETO_QUERY_LENGTH = 60
+# The platform's public API, as its app (dist/app.js) calls it, under <origin>/api/:
+# - Offers/<id>/Offers: the procedure, with its attachments, whose "hash" is the file's SHA-256 (base64).
+# - Offers/<id>/Attachments/<attachmentUuid>: an attachment's file.
+# - Offers/<id>/Units/<unitUuid>/Questions: the questions, each with its answers and attachments.
+# - Offers/<id>/AllAttachments: every attachment in one ZIP file.
+# Agreements, Messages, Negotiations and PermissionApplications need a login. They are exchanges between the buyer and
+# a bidder, not documents published to everyone, so the spider doesn't use them.
 
 
 def zeto_datetime(value):

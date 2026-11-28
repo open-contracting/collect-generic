@@ -100,7 +100,9 @@ class LogintradeMixin:
                     "url": response.urljoin(href),
                     "title": title,
                     "file_name": title,
-                    "size": parse_size(node_text(div.css(".attachment-size"))),
+                    # Decimal units (1 KB = 1000 bytes), measured against the saved files (2026-11-28). The size is
+                    # rounded to two decimal places, so it can't tell whether a file changed by a few bytes.
+                    "size": parse_size(node_text(div.css(".attachment-size")), 1000),
                     "published_at": (
                         parse_datetime("{2}-{1}-{0} {3}".format(*published.groups())).isoformat()
                         if published

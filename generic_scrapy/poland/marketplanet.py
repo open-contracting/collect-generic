@@ -15,6 +15,7 @@ from generic_scrapy.poland.common import (
     UNSAFE_FILENAME_RE,
     alphanumeric,
     compact,
+    host,
     node_text,
     normalize_space,
     parse_datetime,
@@ -47,6 +48,10 @@ MARKETPLANET_HOSTS = (
     "zakupy.energa-operator.pl",
     "portal.gaz-system.pl",
 )
+# Hosts that show sizes in decimal units (1 MB = 1,000,000 bytes); the others use binary units. Measured against the
+# saved files (2026-11-28): with the wrong base, PKP PLK's sizes are 4.6% too high; with the right one, they differ
+# only by their rounding (two decimal places), so they can't tell whether a file changed by a few bytes.
+MARKETPLANET_DECIMAL_HOSTS = ("platformazakupowa.plk-sa.pl",)
 
 
 class MarketplanetMixin:
@@ -155,7 +160,10 @@ class MarketplanetMixin:
                     "url": f"{origin}/repository/download/{token}",
                     "title": title,
                     "file_name": file_name,
-                    "size": parse_size(node_text(tr.xpath("td[contains(@class, 'medium')]"))),
+                    "size": parse_size(
+                        node_text(tr.xpath("td[contains(@class, 'medium')]")),
+                        1000 if host(origin).endswith(MARKETPLANET_DECIMAL_HOSTS) else 1024,
+                    ),
                     "published_at": parse_datetime(published.group(0)).isoformat() if published else None,
                     # The folder only gives the role of a file whose name doesn't, as an SWZ change can hold an OPZ.
                     "role": role(file_name) if role(file_name) != "other" else role(title),
