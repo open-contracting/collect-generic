@@ -267,6 +267,7 @@ class Poland(
         platforms=None,
         output=None,
         skip_large=None,
+        downloads=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -277,6 +278,7 @@ class Poland(
         self.output = output or "poland_tender_documents"
         self.priority = priority.split(",") if priority else None
         self.skip_large = skip_large != "false"
+        self.downloads = downloads != "false"
         self.platforms = PLATFORMS if platforms is None else {name for name in platforms.split(",") if name}
         if unknown := self.platforms - PLATFORMS:
             raise ValueError(f"unknown platforms: {', '.join(sorted(unknown))}")
@@ -594,6 +596,9 @@ class Poland(
                     continue
                 if size > (limit := HOST_MAX_FILE_SIZE.get(host(request.url), MAX_FILE_SIZE)):
                     entry["error"] = f"not downloaded (over {limit // 1024 // 1024} MB on this platform)"
+                    continue
+                if not self.downloads:
+                    entry["error"] = "not downloaded (downloads=false)"
                     continue
                 # Some files are hundreds of MB, and platforms can send them slowly.
                 request.meta.update(
