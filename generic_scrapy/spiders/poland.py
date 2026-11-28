@@ -48,6 +48,7 @@ POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
+DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
 # PKP PLK's platform cuts downloads at random points and ignores Range requests, so larger files rarely complete.
 HOST_MAX_FILE_SIZE = {"platformazakupowa.plk-sa.pl": 200 * 1024 * 1024}
 # The end of a ZIP file, which holds its member list unless the archive has thousands of members.
@@ -94,26 +95,53 @@ def merge(row, previous):
     if previous.get("collection") == "manual" or (stored(previous) and not stored(row)):
         return previous
 
-    def identity(document):
-        return document.get("title"), document.get("file_name")
+    def identities(document):
+        # A title can change, like when a platform's folder is added to it.
+        name = document.get("file_name")
+        return [(document.get("title"), name), (name, document.get("published_at"))]
 
     # A procedure can list several files with the same name.
     old = collections.defaultdict(list)
+    reasons = {}
     for document in previous["documents"]:
         if document.get("path"):
-            old[identity(document)].append(document)
+            for key in identities(document):
+                old[key].append(document)
+        elif document.get("error") and document["error"] != DOWNLOADS_FALSE_ERROR:
+            for key in identities(document):
+                reasons.setdefault(key, document["error"])
+    used = set()
+
+    def match(document):
+        for key in identities(document):
+            while old[key] and id(old[key][0]) in used:
+                old[key].pop(0)
+            if old[key]:
+                used.add(id(old[key][0]))
+                return old[key].pop(0)
+        return None
+
     documents = []
     filled = collections.Counter()
     for document in row["documents"]:
-        if not document.get("path") and old[identity(document)]:
-            documents.append(old[identity(document)].pop(0))
+        previous_document = match(document)
+        if not document.get("path") and previous_document:
+            documents.append(previous_document)
             filled[document.get("role"), document.get("title")] += 1
         else:
-            if old[identity(document)]:
-                old[identity(document)].pop(0)
+            if document.get("error") == DOWNLOADS_FALSE_ERROR:
+                # The earlier reason, if any, is more informative. download_pending marks the file for a later crawl.
+                reason = next((reasons[key] for key in identities(document) if key in reasons), None)
+                document["error"] = reason or document["error"]
+                document["download_pending"] = True
             documents.append(document)
-    # Documents that the platform no longer lists.
-    documents.extend(d for remaining in old.values() for d in remaining)
+    # Documents that the platform no longer lists, unless the crawl stored their file again.
+    paths = {d["path"] for d in documents if d.get("path")}
+    documents.extend(
+        d
+        for d in {id(d): d for remaining in old.values() for d in remaining}.values()
+        if id(d) not in used and d["path"] not in paths
+    )
 
     merged = {**row, "documents": documents}
     merged["files_skipped"] = dict(collections.Counter(d["skipped"] for d in documents if d.get("skipped")))
@@ -268,6 +296,7 @@ class Poland(
         output=None,
         skip_large=None,
         downloads=None,
+        host_max_size=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -279,6 +308,10 @@ class Poland(
         self.priority = priority.split(",") if priority else None
         self.skip_large = skip_large != "false"
         self.downloads = downloads != "false"
+        # In MB, for every host with a limit, like PKP PLK's.
+        self.host_max_file_size = HOST_MAX_FILE_SIZE
+        if host_max_size:
+            self.host_max_file_size = dict.fromkeys(HOST_MAX_FILE_SIZE, int(host_max_size) * 1024 * 1024)
         self.platforms = PLATFORMS if platforms is None else {name for name in platforms.split(",") if name}
         if unknown := self.platforms - PLATFORMS:
             raise ValueError(f"unknown platforms: {', '.join(sorted(unknown))}")
@@ -560,6 +593,12 @@ class Poland(
             ],
             "skipped": [{key: c[key] for key in ("control_id", "group")} for c in self.skipped],
             "manual_comparison": comparisons,
+            # Files that a crawl with downloads=false didn't download, for a later crawl.
+            "pending_downloads": {
+                row["control_id"]: n
+                for row in manifest
+                if (n := sum(bool(d.get("download_pending")) for d in row["documents"]))
+            },
         }
         (directory / "coverage.json").write_text(json.dumps(coverage, ensure_ascii=False, indent=2), encoding="utf-8")
         for group, counter in coverage["by_group"].items():
@@ -580,7 +619,7 @@ class Poland(
 
     async def download_files(self, directory, files):
         """Download each ``(entry, path, request)``, key documents first, and set the entry's path or error."""
-        for entry, path, request in sorted(files, key=lambda file: file[0]["role"] in MINOR_ROLES):
+        for entry, path, request in sorted(files, key=lambda f: (f[0]["role"] in MINOR_ROLES, f[0]["size"] or 0)):
             # Re-runs with the same crawl_time resume, as Marketplanet downloads aren't cached.
             if not (directory / path).exists():
                 size = entry["size"] or 0
@@ -594,11 +633,11 @@ class Poland(
                 if size > MAX_FILE_SIZE:
                     entry["error"] = "not downloaded (over 2 GB)"
                     continue
-                if size > (limit := HOST_MAX_FILE_SIZE.get(host(request.url), MAX_FILE_SIZE)):
+                if size > (limit := self.host_max_file_size.get(host(request.url), MAX_FILE_SIZE)):
                     entry["error"] = f"not downloaded (over {limit // 1024 // 1024} MB on this platform)"
                     continue
                 if not self.downloads:
-                    entry["error"] = "not downloaded (downloads=false)"
+                    entry["error"] = DOWNLOADS_FALSE_ERROR
                     continue
                 # Some files are hundreds of MB, and platforms can send them slowly.
                 request.meta.update(
