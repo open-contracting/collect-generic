@@ -45,6 +45,7 @@ MARKETPLANET_HOSTS = (
     "lasy.gov.pl",
     "zamowienia.um.warszawa.pl",
     "zakupy.energa-operator.pl",
+    "portal.gaz-system.pl",
 )
 
 
@@ -156,7 +157,8 @@ class MarketplanetMixin:
                     "file_name": file_name,
                     "size": parse_size(node_text(tr.xpath("td[contains(@class, 'medium')]"))),
                     "published_at": parse_datetime(published.group(0)).isoformat() if published else None,
-                    "role": role(title),
+                    # The folder only gives the role of a file whose name doesn't, as an SWZ change can hold an OPZ.
+                    "role": role(file_name) if role(file_name) != "other" else role(title),
                     "superseded": False,
                     "state": state,
                 }
