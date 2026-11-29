@@ -100,6 +100,23 @@ class TEDMixin:
                     xml, _ = await self.ted_notice_xml(corrigendum["publication-number"], corrigendum)
                     if xml and ted_xml_corrects(xml) == reference:
                         notices.append(corrigendum)
+            # From November 2023, a pre-eForms notice is changed by eForms notices, which cite its publication number
+            # (BT-758) and have a procedure identifier, which later notices share.
+            changes = await self.ted_search(f'FT~"{publication_number}"')
+            for change in changes if isinstance(changes, list) else []:
+                if change["publication-number"] == publication_number or not change.get("procedure-identifier"):
+                    continue
+                xml, _ = await self.ted_notice_xml(change["publication-number"], change)
+                if not xml or ted_xml_changed_notice(xml) != publication_number:
+                    continue
+                later = await self.ted_search(f'procedure-identifier="{change["procedure-identifier"]}"')
+                known = {n["publication-number"] for n in notices}
+                notices.extend(
+                    n
+                    for n in (later if isinstance(later, list) else [change])
+                    if n["publication-number"] not in known and same_procedure(change, n)
+                )
+                break
         # Later notices can correct the reference number.
         latest = max(
             (n for n in notices if n.get("internal-identifier-proc") and n.get("notice-type", "").startswith("cn")),
@@ -406,6 +423,13 @@ def ted_xml_described_deadline(xml):
         return None
     day, month, year, hour, minute = matches[-1]
     return parse_datetime(f"{year}-{month}-{day} {int(hour):02d}:{minute}")
+
+
+def ted_xml_changed_notice(xml):
+    """Return the publication number of the notice that an eForms change notice changes (BT-758), or None."""
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    return selector.xpath("normalize-space(//ChangedNoticeIdentifier)").get() or None
 
 
 def ted_xml_corrects(xml):
