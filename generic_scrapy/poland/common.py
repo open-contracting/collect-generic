@@ -86,10 +86,24 @@ BUYER_STOPWORDS = {"spolka", "ograniczona", "odpowiedzialnoscia", "akcyjna", "th
 
 # Some platforms drop or transliterate Polish letters in filenames, so roles are matched without them.
 FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
+# Separators in names, read as spaces: "Zmiana_(1)_SWZ" is "zmiana 1 swz".
+SEPARATORS = str.maketrans("_-()[]", "      ")
 # Checked in order against the document's name and filename.
 ROLES = [
-    ("notice_change", r"zmian\w* ogłosz|ogłoszeni\w* o zmianie|sprostowani"),
-    ("swz_change", r"zmian\w* (?:nr \d+ )?(?:tre[sś]ci )?(?:swz|idw|specyfikacji|instrukcji dla wykonawc)|modyfikacj"),
+    # A TED notice's file name, like "2024-OJS001-001682-pl-Zmiana III.pdf", or "Ogłoszenie zmian lub dodatkowych
+    # informacji", but not "Ogłoszenie - zmiana SWZ" (an SWZ change).
+    (
+        "notice_change",
+        (
+            r"zmian\w* (?:tre[sś]ci )?ogłosz|ogłoszeni\w* o zmianie|sprostowani|\bzm\.? ogłosz"
+            r"|\bojs\d{3}\b[^|/]*\bzmian|\bzmian[^|/]*\bojs\d{3}\b"
+            r"|ogłoszeni\w* zmian\w*\b(?! (?:tre[sś]ci )?(?:swz|opz|idw|specyfik))"
+        ),
+    ),
+    (
+        "swz_change",
+        r"zmian\w* (?:nr )?(?:\d+ )?(?:tre[sś]ci )?(?:swz|idw|specyfikacji|instrukcji dla wykonawc)|modyfikacj",
+    ),
     ("qa", r"wyjaśnie|odpowied\w* na pytani|pytania i odpowiedzi|\bpytani|\bpyt\w* i odp|zapyta\w* wraz z odpowiedzi"),
     # Appeals, calls to join them, buyers' answers and KIO's rulings. SWZ changes made due to an appeal match above.
     # "odwoanie" is "odwołanie" with the ł dropped.
@@ -153,24 +167,37 @@ def node_text(selector):
     return normalize_space(" ".join(selector.xpath(".//text()").getall()))
 
 
+def fold(*names):
+    """Return the names lowercased, without Polish letters or separators, joined by " | " (no pattern spans names)."""
+    return " | ".join(
+        normalize_space(unicodedata.normalize("NFC", name).lower().translate(SEPARATORS).translate(FOLD))
+        for name in names
+        if name
+    )
+
+
 def role(*names):
     """Return the document's role (swz, opz, ppu, annex, swz_change, qa, appeal, notice, notice_change or other)."""
-    text = " ".join(normalize_space(name).lower().replace("_", " ").replace("-", " ") for name in names if name)
-    text = unicodedata.normalize("NFC", text).translate(FOLD)
+    text = fold(*names)
     return next((name for name, pattern in ROLES if pattern.search(text)), "other")
 
 
 def file_role(file_name, title):
     """Return a file's role from its name, else from its title (with its folder): a folder can hold any type."""
-    return found if (found := role(file_name)) != "other" else role(title)
+    found = role(file_name)
+    if found == "other":
+        return role(title)
+    # A TED notice's number names a notice, not whether it's a change.
+    if found == "notice" and (titled := role(title)) == "notice_change":
+        return titled
+    return found
 
 
 def skippable(*names):
     """Return whether a file is ``design_documentation`` or a ``bill_of_quantities`` by its names, or None."""
     if any(Path(name).suffix.lower() in DRAWING_EXTENSIONS for name in names if name):
         return "design_documentation"
-    text = " ".join(normalize_space(name).lower().replace("_", " ") for name in names if name)
-    text = unicodedata.normalize("NFC", text).translate(FOLD)
+    text = fold(*names)
     if KEY_RE.search(text):
         return None
     return next((name for name, pattern in SKIPPABLE if pattern.search(text)), None)
