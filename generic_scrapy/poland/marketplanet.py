@@ -34,8 +34,8 @@ MARKETPLANET_DATETIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
 MARKETPLANET_STATUSES = ("current", "during", "expired")
 MARKETPLANET_FOLDER_XPATH = "//a[contains(@href, 'details?folder=')]"
 # PKP PLK's platform answers a failed page view with HTTP 200 and an error page ("Próba wykonania akcji zakończyła się
-# niepowodzeniem", the action failed) that links error.css.
-MARKETPLANET_ERROR_PAGE_RE = re.compile(rb"/css/error\.css|niepowodzeniem")
+# niepowodzeniem", the action failed) that links error.css. During maintenance, every page is "eZam — prace serwisowe".
+MARKETPLANET_ERROR_PAGE_RE = re.compile(rb"/css/error\.css|niepowodzeniem|<title>eZam \xe2\x80\x94 prace serwisowe")
 MARKETPLANET_PAGE_ATTEMPTS = 3
 # The details action in the context menu of a question in a procedure's "Pytania i odpowiedzi" table.
 MARKETPLANET_QUESTION_RE = re.compile(r"window\.open\('([^']+outer_details_supplierQnA[^']+)'")
