@@ -51,7 +51,9 @@ from generic_scrapy.poland.zeto import ZETO_HOSTS, ZETO_OFFER_RE, ZetoMixin
 
 JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
 # Documents published after the bid deadline, or on its day for the opening.
-POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(veat|wgl[aą]d|udost[eę]pnieni\w* ofert")
+POST_DEADLINE_RE = re.compile(
+    r"wyb[oó]r|wynik|udzieleni|uniewa|rozstrzygni|punktacj|cofni|\(can-|\(veat|wgl[aą]d|udost[eę]pnieni\w* ofert"
+)
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|złożonych ofert|art\.? ?222")
 TED_NUMBER_RE = re.compile(r"^TED (\d+)-\d{4}")
 OJS_COPY_RE = re.compile(r"OJS\d{3}-0*(\d+)")
