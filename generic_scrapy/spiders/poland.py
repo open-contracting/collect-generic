@@ -370,18 +370,18 @@ def date_discrepancies(row):
             add("a notice's deadline after the final deadline", f"{d['title']}: {deadline.isoformat()}")
         if (published := parse_datetime(d.get("published_at"))) and deadline.date() < published.date():
             add("a deadline before its notice's publication", f"{d['title']}: {deadline.isoformat()}")
-    firsts = [
-        d["published_at"][:10]
-        for d in row["documents"]
-        if d.get("notice") and d.get("role") == "notice" and d.get("published_at")
-    ]
-    first = dt.date.fromisoformat(min(firsts)) if firsts else None
+    notices = [d for d in row["documents"] if d.get("notice") and d.get("role") == "notice" and d.get("published_at")]
+    # A buyer publishes the documents when it sends the notice, which TED publishes days later.
+    sent = min(
+        (dt.date.fromisoformat(d.get("dispatched_on") or d["published_at"][:10]) for d in notices), default=None
+    )
+    first = min((dt.date.fromisoformat(d["published_at"][:10]) for d in notices), default=None)
     for d in row["documents"]:
         if d.get("notice") or not (published := parse_datetime(d.get("published_at"))):
             continue
         day = published.date()
-        if first and (first - day).days > EARLY_DAYS:
-            add("a file dated before the first notice", f"{d['title']}: {day} < {first}")
+        if sent and (sent - day).days > EARLY_DAYS:
+            add("a file dated before the first notice", f"{d['title']}: {day} < {sent}")
         if match := NAME_PUBLICATION_DATE_RE.search(d["title"]):
             try:
                 named = dt.date(int(match.group(3)), int(match.group(2)), int(match.group(1)))

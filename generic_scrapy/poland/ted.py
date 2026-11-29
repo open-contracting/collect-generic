@@ -302,6 +302,7 @@ class TEDMixin:
             if not xml:
                 continue
             document["data_path"] = str(Path(directory.name, path))
+            document["dispatched_on"] = ted_xml_dispatched(xml)
             # The search API gives a corrigendum the notice's deadline even if it doesn't change it.
             deadline, timed = ted_xml_deadline(xml)
             if deadline and not timed:
@@ -440,6 +441,14 @@ def ted_xml_deadline(xml):
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
     deadlines = [(deadline, timed) for deadline, timed in deadlines if deadline]
     return max(deadlines, key=lambda item: item[0], default=(None, False))
+
+
+def ted_xml_dispatched(xml):
+    """Return the day a TED notice was sent to TED (``YYYY-MM-DD``), or None. TED publishes it days later."""
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    value = selector.xpath("string(/*/IssueDate)").get() or selector.xpath("string(//DATE_DISPATCH_NOTICE)").get()
+    return value[:10] if re.match(r"\d{4}-\d{2}-\d{2}", value) else None
 
 
 def ted_xml_described_deadline(xml):
