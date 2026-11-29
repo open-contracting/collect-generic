@@ -12,13 +12,16 @@
       - [ZETO PZP](#zeto-pzp)
       - [JOSEPHINE](#josephine)
     - [Output](#output)
+      - [Manifest fields](#manifest-fields)
     - [Running](#running)
     - [Hand collection](#hand-collection)
+      - [The queue](#the-queue)
       - [What arrives](#what-arrives)
       - [Paths and fields](#paths-and-fields)
       - [Safety checks](#safety-checks)
       - [Adding and filling rows](#adding-and-filling-rows)
       - [Ceding to a crawl](#ceding-to-a-crawl)
+    - [Checking procedures](#checking-procedures)
     - [Caveats](#caveats)
     - [Continuous collection](#continuous-collection)
   - [`poland_kio_orzeczenia`](#poland_kio_orzeczenia)
@@ -260,6 +263,19 @@ scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_4
 ```
 
 replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. Note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
+
+#### Checking procedures
+
+A row can hold the wrong procedure's documents: the spider finds a procedure on a platform by its reference number or title, which buyers reuse, and a person can pick the wrong one too. After a crawl or a hand collection, check that each row's documents are the procedure that its notices describe:
+
+```
+scrapy polandcheck procedures poland_tender_documents
+scrapy polandcheck procedures poland_kio_tender_documents KIO_1979_25
+```
+
+For each row (or each given control), the command takes the reference numbers in its notices: a TED notice's internal identifier (BT-22, or `REFERENCE_NUMBER` before eForms), a BZP notice's *Numer referencyjny*, or else one in a notice copy's text. A lot's identifier is used only if the notice has no other, as it's often just *Część 1* (part 1). It then searches the text of the row's files published before the deadline, the SWZ first, up to 40 files of up to 100 MB each, converted by [nutcracker](https://github.com/open-contracting/nutcracker), with OCR if the text layer doesn't match (`--no-ocr` to skip it). A platform's copy of the notice counts as a match: the procedure published that notice, even with a mistyped reference.
+
+The results are in the store's `procedure_check.json` (copied beside the manifest's copy), by control: `result` (`found`, `missing`, `no_reference` or `no_files`), `references`, the notices' `titles`, and for a match, the `file`, its `role` and whether it took `ocr`. A row is checked again only if its references or files changed, or with `--force`. Review the `missing` rows: a buyer can leave the reference out of every file, so compare the titles and dates too. nutcracker's caches go in `_nutcracker` beside the store (`--cache` to change it), as they hold every converted file's text. OCR needs Tesseract with the Polish model, and archives other than ZIP need 7-Zip (see nutcracker's documentation).
 
 #### Caveats
 
