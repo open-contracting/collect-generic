@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import bz2
 import collections
@@ -47,6 +47,9 @@ BROWSER_USER_AGENT = (
 # A split ZIP set's parts: .z01, .z02, ..., .zip (spanned) or .zip.001, .zip.002, ... (numbered).
 SPANNED_PART_RE = re.compile(r"\.z(\d{2})$", re.IGNORECASE)
 NUMBERED_PART_RE = re.compile(r"\.zip\.(\d{3})$", re.IGNORECASE)
+# Any split archive's part or entry point (7z sets too), and a numbered part.
+ARCHIVE_PART_RE = re.compile(r"\.(?:z\d{2}|zip(?:\.\d{3})?|7z(?:\.\d{3})?)$", re.IGNORECASE)
+PART_NUMBER_RE = re.compile(r"\.(?:z\d{2}|(?:zip|7z)\.\d{3})$", re.IGNORECASE)
 # OCR can read the S of an OJ S number as "$" or "5".
 NOTICE_RE = re.compile(
     r"20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
@@ -414,12 +417,28 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def save_file(directory, path, body):
+def versioned_path(path, suffix):
+    """Return the path with the suffix added to its name, before an archive part's extension (``.zip.001``)."""
+    extension = match.group(0) if (match := ARCHIVE_PART_RE.search(path.name)) else path.suffix
+    return path.with_name(f"{path.name[: len(path.name) - len(extension)]}__{suffix}{extension}")
+
+
+def split_sets(files):
+    """Return the ``(entry, path, request)`` groups that are parts of one split archive."""
+    groups = collections.defaultdict(list)
+    for file in files:
+        name = FILE_NUMBER_RE.sub("", file[1].name)
+        if match := ARCHIVE_PART_RE.search(name):
+            groups[file[1].parent, name[: match.start()].lower()].append(file)
+    return [g for g in groups.values() if len(g) > 1 and any(PART_NUMBER_RE.search(f[1].name) for f in g)]
+
+
+def save_file(directory, path, body, suffix=None):
     """
     Write a downloaded file, unless the same file is there. Return its path and ``remote_changed`` record, or None.
 
-    If a different file is there, it stays, and the new one is saved beside it with its SHA-256 in its name. Paths are
-    relative to ``directory``.
+    If a different file is there, it stays, and the new one is saved beside it with its SHA-256 in its name. With a
+    suffix (a split set's), the new one is saved with it, even if the same. Paths are relative to ``directory``.
     """
     target = directory / path
     if not target.exists():
@@ -427,9 +446,9 @@ def save_file(directory, path, body):
         return path, None
     previous = file_sha256(target)
     current = hashlib.sha256(body).hexdigest()
-    if previous == current:
+    if previous == current and not suffix:
         return path, None
-    versioned = path.with_name(f"{path.stem}__{current[:8]}{path.suffix}")
+    versioned = versioned_path(path, suffix or current[:8])
     if not (directory / versioned).exists():
         write_bytes(directory / versioned, body)
     return versioned, {"previous_path": str(path), "previous_sha256": previous}

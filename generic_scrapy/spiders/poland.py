@@ -33,7 +33,9 @@ from generic_scrapy.poland.common import (
     same_buyer,
     save_file,
     skippable,
+    split_sets,
     text_layer,
+    versioned_path,
     write_bytes,
     write_manifest,
     zip_directory,
@@ -989,16 +991,43 @@ class Poland(
             if saved.suffix.lower() == ".pdf" and "text_layer" not in entry:
                 entry["text_layer"] = text_layer((directory / saved).read_bytes())
             entry["path"] = str(Path(directory.name, saved))
+        await self.version_split_sets(directory, files)
 
-    async def changed_version(self, directory, path, request):
+    async def version_split_sets(self, directory, files):
+        """Download again every part of a split set with a changed part, saving the new parts with one suffix."""
+        for parts in split_sets(files):
+            changed = sorted(
+                (Path(e["path"]).relative_to(directory.name) for e, _, _ in parts if e.get("remote_changed"))
+            )
+            if not changed:
+                continue
+            # A re-split archive changes every part, and the new parts form a set only if their names match.
+            suffix = file_sha256(directory / changed[0])[:8]
+            for entry, path, request in parts:
+                if not entry.get("path"):
+                    continue
+                if entry.get("remote_changed"):
+                    saved, target = Path(entry["path"]).relative_to(directory.name), versioned_path(path, suffix)
+                    if saved != target and not (directory / target).exists():
+                        (directory / saved).rename(directory / target)
+                        entry["path"] = str(Path(directory.name, target))
+                elif version := await self.changed_version(directory, path, request, suffix):
+                    entry["path"] = str(Path(directory.name, version[0]))
+                    entry["remote_changed"] = version[1]
+                    entry.pop("text_layer", None)
+
+    async def changed_version(self, directory, path, request, suffix=None):
         """
         Return the new version's path and ``remote_changed`` record, if the platform's file differs from the stored.
 
         The request's meta can have the platform's ``remote_sha256``, or the listed ``remote_size`` and its
-        ``size_tolerance``, the rounding of the displayed size. Without either, a stored file isn't checked.
+        ``size_tolerance``, the rounding of the displayed size. Without either, a stored file isn't checked. With a
+        split set's suffix, the file is downloaded again and saved with it, without checking.
         """
         stored = directory / path
-        if expected := request.meta.get("remote_sha256"):
+        if suffix:
+            pass
+        elif expected := request.meta.get("remote_sha256"):
             if expected == file_sha256(stored):
                 return None
         elif (size := request.meta.get("remote_size")) and (tolerance := request.meta.get("size_tolerance")):
@@ -1012,7 +1041,7 @@ class Poland(
         if response.status != HTTPStatus.OK or HTML_RE.match(response.body[:512]):
             self.logger.warning("Changed on the platform, but the download failed: %s", stored)
             return None
-        new_path, changed = save_file(directory, path, response.body)
+        new_path, changed = save_file(directory, path, response.body, suffix)
         if changed:
             changed["previous_path"] = str(Path(directory.name, changed["previous_path"]))
             self.logger.warning("Changed on the platform: %s, saved as %s", stored, new_path)
