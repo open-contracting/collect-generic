@@ -68,6 +68,13 @@ class MarketplanetMixin:
         origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
         if MARKETPLANET_DETAILS_RE.search(url):
             details_urls = [url]
+            # A link can lead to another procedure's page (TED's link for KIO_2487_26 redirects to the buyer's previous
+            # procedure), so a page without the notice's reference number is replaced by the search's results.
+            if references:
+                response = await self.marketplanet_page(url)
+                text = compact(node_text(response.xpath("//body"))) if response.status == HTTPStatus.OK else ""
+                if text and not any(compact(reference) in text for reference in references):
+                    details_urls = await self.marketplanet_search(origin, references) or details_urls
         else:
             if not references:
                 return {"error": "no reference number to find the procedure on the platform"}
