@@ -49,7 +49,7 @@ from generic_scrapy.poland.zeto import ZETO_HOSTS, ZETO_OFFER_RE, ZetoMixin
 
 JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
 # Documents published after the bid deadline, or on its day for the opening.
-POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(veat")
+POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(veat|wgl[aą]d|udost[eę]pnieni\w* ofert")
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|złożonych ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
@@ -711,7 +711,11 @@ class Poland(
             row["bid_deadline_original"] = first.isoformat()
         if not row["bid_deadline_final"]:
             # A buyer can extend the deadline without a TED notice, so a later document can show a later deadline.
-            notice_deadline = deadlines[-1] if deadlines else parse_datetime(row["bid_deadline_original"])
+            # The stored notices' deadlines include corrigenda's, read from their XML or text.
+            stored = [
+                parse_datetime(d["bid_deadline"]) for d in row["documents"] if notice(d) and d.get("bid_deadline")
+            ]
+            notice_deadline = max(deadlines + stored, default=None) or parse_datetime(row["bid_deadline_original"])
             if notice_deadline and not any(extends(d, notice_deadline) for d in row["documents"]):
                 row["bid_deadline_final"] = notice_deadline.isoformat()
 
