@@ -278,8 +278,12 @@ def date_discrepancies(row):
     if original and final and final < original:
         add("final deadline before the original", f"{final.isoformat()} < {original.isoformat()}")
     for d in row["documents"]:
-        if final and (deadline := parse_datetime(d.get("bid_deadline"))) and deadline.date() > final.date():
+        if not (deadline := parse_datetime(d.get("bid_deadline"))):
+            continue
+        if final and deadline.date() > final.date():
             add("a notice's deadline after the final deadline", f"{d['title']}: {deadline.isoformat()}")
+        if (published := parse_datetime(d.get("published_at"))) and deadline.date() < published.date():
+            add("a deadline before its notice's publication", f"{d['title']}: {deadline.isoformat()}")
     firsts = [
         d["published_at"][:10]
         for d in row["documents"]

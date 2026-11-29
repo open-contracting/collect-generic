@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-21"
+__generated_at__ = "2026-11-28"
 
 import asyncio
 import html
@@ -55,6 +55,12 @@ TED_FIELDS = [
     "title-proc",
     *TED_URL_FIELDS,
 ]
+
+
+# "Termin składania ofert: 21/07/2026 r. godz. 10:00", "02/07/2024 10:00:00 (UTC+2)".
+DESCRIBED_DEADLINE_RE = re.compile(
+    r"Termin składania ofert:?\s*(\d{2})[./](\d{2})[./](\d{4})\D{0,12}?(\d{1,2})[:.](\d{2})", re.IGNORECASE
+)
 
 
 class TEDMixin:
@@ -268,6 +274,10 @@ class TEDMixin:
                     deadline = deadline.replace(hour=previous.hour, minute=previous.minute)
                 elif (api := parse_datetime(document.get("bid_deadline"))) and api.date() == deadline.date():
                     deadline = api
+            # Some buyers change the deadline only in the change's description, leaving the superseded one in BT-131.
+            published = parse_datetime(document.get("published_at"))
+            if deadline and published and deadline.date() < published.date():
+                deadline = ted_xml_described_deadline(xml)
             document["bid_deadline"] = deadline.isoformat() if deadline else None
             previous = deadline or previous
 
@@ -373,6 +383,19 @@ def ted_xml_deadline(xml):
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
     deadlines = [(deadline, timed) for deadline, timed in deadlines if deadline]
     return max(deadlines, key=lambda item: item[0], default=(None, False))
+
+
+def ted_xml_described_deadline(xml):
+    """Return the last bid deadline in a TED change notice's descriptions (after "po zmianie", if given), or None."""
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    text = " ".join(selector.xpath("//ChangeDescription/text()").getall())
+    text = re.split(r"po\s+zmianie", text, flags=re.IGNORECASE)[-1]
+    matches = DESCRIBED_DEADLINE_RE.findall(text)
+    if not matches:
+        return None
+    day, month, year, hour, minute = matches[-1]
+    return parse_datetime(f"{year}-{month}-{day} {int(hour):02d}:{minute}")
 
 
 def ted_xml_corrects(xml):
