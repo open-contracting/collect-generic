@@ -54,10 +54,10 @@ MARKETPLANET_HOSTS = (
     "portal.gaz-system.pl",
 )
 # Hosts that show sizes in decimal units (1 MB = 1,000,000 bytes); the others use binary units. Measured against the
-# saved files (2026-11-28): with the wrong base, PKP PLK's sizes are 4.6% too high; with the right one, they differ
-# only by their rounding (two decimal places): a size outside it shows that the file changed, one inside it can't
-# tell.
-MARKETPLANET_DECIMAL_HOSTS = ("platformazakupowa.plk-sa.pl",)
+# saved files: with the wrong base, PKP PLK's sizes are 4.6% too high (2026-11-28) and Energa's 4.9% (2026-11-29); with
+# the right one, they differ only by their rounding (two decimal places): a size outside it shows that the file
+# changed, one inside it can't tell.
+MARKETPLANET_DECIMAL_HOSTS = ("platformazakupowa.plk-sa.pl", "zakupy.energa-operator.pl")
 
 
 class MarketplanetMixin:
