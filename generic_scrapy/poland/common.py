@@ -101,7 +101,9 @@ ROLES = [
     (
         "notice_change",
         (
-            r"zmian\w* (?:tre[sś]ci )?ogłosz|ogłoszeni\w* o zmianie|sprostowani|\bzm\.? ogłosz"
+            r"zmian\w* (?:tre[sś]ci )?ogłosz|ogłoszeni\w* o zmianie|\bzm\.? ogłosz"
+            # A correction, unless of an appeal document.
+            r"|(?:^|\| )(?![^|]*(?:odwo[lł]?a|\bkio\b))[^|]*sprostowani"
             r"|\bojs\d{3}\b[^|/]*\bzmian|\bzmian[^|/]*\bojs\d{3}\b"
             r"|ogłoszeni\w* zmian\w*\b(?! (?:tre[sś]ci )?(?:swz|opz|idw|specyfik))"
         ),
@@ -187,10 +189,11 @@ def role(*names):
 def file_role(file_name, title):
     """Return a file's role from its name, else from its title (with its folder): a folder can hold any type."""
     found = role(file_name)
-    if found == "other":
+    # Everything in an appeal's folder is about the appeal.
+    if found == "other" or (titled := role(title)) == "appeal":
         return role(title)
     # A TED notice's number names a notice, not whether it's a change.
-    if found == "notice" and (titled := role(title)) == "notice_change":
+    if found == "notice" and titled == "notice_change":
         return titled
     return found
 
