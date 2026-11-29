@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-24"
+__generated_at__ = "2026-11-28"
 
 import datetime as dt
 import json
@@ -114,6 +114,8 @@ class EZamowieniaMixin:
         if not hits:
             return {"error": f"{notice}: not found in Board/Search"}
         hit = hits[0]
+        if hit.get("noticeType") == "TenderPlanNotice":
+            return {"error": f"{notice}: a procurement plan's notice, not a procedure's"}
         if hit.get("noticeType") == "AgreementIntentionNotice":
             return {
                 "error": f"{notice}: single-source award (notice of intention to conclude a contract), "
@@ -192,7 +194,7 @@ class EZamowieniaMixin:
         """Save the BZP notices of a procedure run on another platform, and return their documents."""
         documents = []
         for resolution in resolutions:
-            if not (notice := resolution.get("bzp_notice")):
+            if not (notice := resolution.get("bzp_notice")) or not notice["body"]:
                 continue
             number = notice["hit"]["noticeNumber"]
             path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number) + ".html")
