@@ -289,6 +289,9 @@ NAME_PUBLICATION_DATE_RE = re.compile(r"(?:z dnia|\()\s*(\d{2})\.(\d{2})\.(20\d{
 MODIFIED_RE = re.compile(r"po zmian|po modyfikac", re.IGNORECASE)
 # Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
 EARLY_DAYS = 3
+OPENING_REPORT_RE = re.compile(r"informacj\w* z otwarcia|z otwarcia ofert|protok\w* z otwarcia|otwarcie ofert\b")
+# A deadline change ("zmiana terminu składania i otwarcia ofert"), or a later round's opening.
+NOT_OPENING_REPORT_RE = re.compile(r"zmian|termin|przesuni|dodatkow|ponown")
 
 
 def date_discrepancies(row):
@@ -330,6 +333,11 @@ def date_discrepancies(row):
                 add("a file dated before the date in its name", f"{d['title']}: {day}")
         if first and day == first and MODIFIED_RE.search(d["title"]):
             add("a modified version dated the first notice's day", d["title"])
+        # The platform's deadline can be a later round's (additional offers, a repeated round).
+        text = document_text(d)
+        report = OPENING_REPORT_RE.search(text) and not NOT_OPENING_REPORT_RE.search(text)
+        if report and final and day < final.astimezone(published.tzinfo).date():
+            add("an opening report before the final deadline", f"{d['title']}: {day}")
     return out
 
 
