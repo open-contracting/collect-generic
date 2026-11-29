@@ -113,7 +113,10 @@ ROLES = [
     # "odwoanie" is "odwołanie" with the ł dropped.
     (
         "appeal",
-        r"odwo[lł]?a(?:ni|ń)|o złożeniu odw|\bkio\b|wyrok|postępowani\w* odwoławcz|izb\w* odwoławcz|sprzeciw",
+        (
+            r"odwo[lł]?a(?:ni|ń)|o złożeniu odw|\bkio\b|wyrok|postępowani\w* odwoławcz|izb\w* odwoławcz|sprzeciw"
+            r"|\bprzyst[aą]pieni\w*(?! do (?:podpisania|zawarcia) umowy)"
+        ),
     ),
     ("opz", r"\bs?opz\b|opis\w* przedmiotu zamówienia|\bpfu\b|program\w* funkcjonalno"),
     ("ppu", r"\bppu\b|projektowan\w* postanowie|wz[oó]r umowy|istotne postanowienia|warunki (?:kontraktu|umowy)"),
@@ -182,6 +185,14 @@ def fold(*names):
 
 def role(*names):
     """Return the document's role (swz, opz, ppu, annex, swz_change, qa, appeal, notice, notice_change or other)."""
+    # Everything in an appeal's folder is about the appeal.
+    folders = [name.rsplit(" / ", 1)[0] for name in names if name and " / " in name]
+    if folders and _role(*folders) == "appeal":
+        return "appeal"
+    return _role(*names)
+
+
+def _role(*names):
     text = fold(*names)
     return next((name for name, pattern in ROLES if pattern.search(text)), "other")
 
