@@ -90,8 +90,14 @@ FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
 SEPARATORS = str.maketrans("_-()[]", "      ")
 # Checked in order against the document's name and filename.
 ROLES = [
+    # Before notice_change, which is for the notices themselves: oecd-poland treats a case whose files are all notices
+    # as having no procurement documents.
+    (
+        "swz_change",
+        r"zmian\w* (?:nr )?(?:\d+ )?(?:tre[sś]ci )?(?:swz|idw|specyfikacji|instrukcji dla wykonawc)|modyfikacj",
+    ),
     # A TED notice's file name, like "2024-OJS001-001682-pl-Zmiana III.pdf", or "Ogłoszenie zmian lub dodatkowych
-    # informacji", but not "Ogłoszenie - zmiana SWZ" (an SWZ change).
+    # informacji", but not "Ogłoszenie zmiana OPZ" (a change to the OPZ).
     (
         "notice_change",
         (
@@ -99,10 +105,6 @@ ROLES = [
             r"|\bojs\d{3}\b[^|/]*\bzmian|\bzmian[^|/]*\bojs\d{3}\b"
             r"|ogłoszeni\w* zmian\w*\b(?! (?:tre[sś]ci )?(?:swz|opz|idw|specyfik))"
         ),
-    ),
-    (
-        "swz_change",
-        r"zmian\w* (?:nr )?(?:\d+ )?(?:tre[sś]ci )?(?:swz|idw|specyfikacji|instrukcji dla wykonawc)|modyfikacj",
     ),
     ("qa", r"wyjaśnie|odpowied\w* na pytani|pytania i odpowiedzi|\bpytani|\bpyt\w* i odp|zapyta\w* wraz z odpowiedzi"),
     # Appeals, calls to join them, buyers' answers and KIO's rulings. SWZ changes made due to an appeal match above.
