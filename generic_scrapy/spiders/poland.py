@@ -50,7 +50,7 @@ from generic_scrapy.poland.zeto import ZETO_HOSTS, ZETO_OFFER_RE, ZetoMixin
 JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
 # Documents published after the bid deadline, or on its day for the opening.
 POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(veat")
-OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|art\.? ?222")
+OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|złożonych ofert|art\.? ?222")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
 RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
@@ -87,12 +87,30 @@ def first_appeal_at(documents):
     return min(dates).isoformat() if dates else None
 
 
+def after_deadline(document, published, deadline):
+    """
+    Return whether the document was published after the deadline.
+
+    Platforms date some files by day only (midnight). Such a file on the deadline's day is after it if it's the opening
+    report or the amount for the contract, which follow the deadline.
+    """
+    if published > deadline:
+        return True
+    midnight = published.timetz().replace(tzinfo=None) == dt.time()
+    same_day = published.date() == deadline.astimezone(published.tzinfo).date()
+    return midnight and same_day and bool(OPENING_RE.search(document_text(document)))
+
+
+def document_text(document):
+    return f"{document.get('title') or ''} {document.get('file_name') or ''}".lower().replace("_", " ")
+
+
 def extends(document, deadline):
     """Return whether the document, published after the deadline, shows that the deadline was extended."""
     published = parse_datetime(document.get("published_at"))
     if not published or published <= deadline or document.get("role") == "appeal":
         return False
-    text = f"{document.get('title') or ''} {document.get('file_name') or ''}".lower().replace("_", " ")
+    text = document_text(document)
     if POST_DEADLINE_RE.search(text):
         return False
     return not (OPENING_RE.search(text) and published.date() == deadline.date())
@@ -232,7 +250,7 @@ def finish(row):
     if final := parse_datetime(row.get("bid_deadline_final")):
         for document in documents:
             if published := parse_datetime(document.get("published_at")):
-                document["after_deadline"] = published > final
+                document["after_deadline"] = after_deadline(document, published, final)
     else:
         for document in documents:
             document.pop("after_deadline", None)
@@ -692,7 +710,7 @@ class Poland(
         if final := parse_datetime(row["bid_deadline_final"]):
             for document in row["documents"]:
                 if published := parse_datetime(document.get("published_at")):
-                    document["after_deadline"] = published > final
+                    document["after_deadline"] = after_deadline(document, published, final)
         row["first_appeal_at"] = first_appeal_at(row["documents"])
         await self.save_ted_notices(ted, directory)
 
