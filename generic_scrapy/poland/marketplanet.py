@@ -15,6 +15,7 @@ from generic_scrapy.poland.common import (
     UNSAFE_FILENAME_RE,
     alphanumeric,
     compact,
+    file_role,
     host,
     node_text,
     normalize_space,
@@ -222,7 +223,7 @@ class MarketplanetMixin:
                     "size": parse_size(size, base),
                     "published_at": parse_datetime(published.group(0)).isoformat() if published else None,
                     # The folder only gives the role of a file whose name doesn't, as an SWZ change can hold an OPZ.
-                    "role": role(file_name) if role(file_name) != "other" else role(title),
+                    "role": file_role(file_name, title),
                     "superseded": False,
                     "state": state,
                 }

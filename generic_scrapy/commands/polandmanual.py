@@ -26,12 +26,12 @@ from scrapy.exceptions import UsageError
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
     describe_file,
+    file_role,
     file_sha256,
     host,
     manifest_lock,
     parse_datetime,
     parse_size,
-    role,
     text_layer,
     versioned_path,
     zip_info_name,
@@ -231,7 +231,7 @@ def new_document(path, name, title, size, published):
         "file_name": name,
         "size": size,
         "published_at": published and published.isoformat(),
-        "role": role(title, name),
+        "role": file_role(name, title),
         "superseded": False,
         "state": None,
         "after_deadline": False,
@@ -724,8 +724,14 @@ class PolandManual(ScrapyCommand):
                         missing.append(d["title"])
                 if missing:
                     raise SystemExit(f"{control_id}: the crawl lacks {missing}")
-                # A manual "other" records nothing that the crawl's role could lose.
-                if changed := [d["title"] for k, d in hand.items() if d["role"] not in {"other", found[k]["role"]}]:
+                # A manual "other" records nothing that the crawl's role could lose. A manual role can be its folder's,
+                # where file_role gives the file's.
+                if changed := [
+                    d["title"]
+                    for k, d in hand.items()
+                    if found[k]["role"] not in {d["role"], file_role(d.get("file_name"), d["title"])}
+                    and d["role"] != "other"
+                ]:
                     raise SystemExit(f"{control_id}: roles differ for {changed}")
                 extra = [d for k, d in found.items() if k not in hand]
                 sys.stdout.write(

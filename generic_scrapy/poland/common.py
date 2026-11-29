@@ -160,6 +160,11 @@ def role(*names):
     return next((name for name, pattern in ROLES if pattern.search(text)), "other")
 
 
+def file_role(file_name, title):
+    """Return a file's role from its name, else from its title (with its folder): a folder can hold any type."""
+    return found if (found := role(file_name)) != "other" else role(title)
+
+
 def skippable(*names):
     """Return whether a file is ``design_documentation`` or a ``bill_of_quantities`` by its names, or None."""
     if any(Path(name).suffix.lower() in DRAWING_EXTENSIONS for name in names if name):
