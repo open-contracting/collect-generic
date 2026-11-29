@@ -7,6 +7,7 @@ import contextlib
 import copy
 import csv
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import stat
 import sys
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -21,6 +23,7 @@ from scrapy.commands import ScrapyCommand
 from scrapy.exceptions import UsageError
 
 from generic_scrapy.poland.common import (
+    DOWNLOADS_FALSE_ERROR,
     describe_file,
     file_sha256,
     host,
@@ -245,15 +248,48 @@ def describe(store, documents):
             d["text_layer"] = text_layer(path.read_bytes())
 
 
-class PolandIngest(ScrapyCommand):
-    """
-    Add files collected by hand to a poland store's manifest.
+def stored_files(row):
+    """Return the row's stored files by SHA-256, leaving out notices' copies."""
+    return {
+        d["sha256"]: d
+        for d in row["documents"]
+        if d.get("sha256") and not {"ted", "notices"} & set(Path(d["path"]).parts)
+    }
 
-    new <store> <control folder or zip>: a control's folder, or a zip of it, with notes.txt (and maybe page.txt)
+
+def archived_files(documents):
+    """Return the ``(size, crc)`` of each member of the documents' archives, at any depth."""
+    found = set()
+    stack = [m for d in documents for m in d.get("members") or []]
+    while stack:
+        member = stack.pop()
+        if not member["dir"]:
+            found.add((member["size"], member["crc"]))
+        stack.extend(member.get("members") or [])
+    return found
+
+
+def crc32(path):
+    """Return a file's CRC-32, as in ``members``."""
+    crc = 0
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            crc = zlib.crc32(chunk, crc)
+    return f"{crc:08X}"
+
+
+class PolandManual(ScrapyCommand):
+    """
+    Manage a poland store's manual rows, of files collected by hand.
+
+    add <store> <control folder or zip>: a control's folder, or a zip of it, with notes.txt (and maybe page.txt)
     becomes the control's manual row. An existing manual row is replaced only with --replace.
 
     fill <store> <control_id> <file>...: loose files, or PKP PLK's wrapper zips, fill the row's documents that have no
     file, matched by file name.
+
+    cede <store> <runs glob> <control_id>...: each manual row gives way to the control's crawled row, if the crawl has
+    every file collected by hand.
 
     Dry run unless --apply. See the README's "Hand collection" section.
     """
@@ -261,10 +297,13 @@ class PolandIngest(ScrapyCommand):
     requires_project = True
 
     def syntax(self):
-        return "new <store> <control folder or zip> | fill <store> <control_id> <file>... [options]"
+        return (
+            "add <store> <control folder or zip> | fill <store> <control_id> <file>... "
+            "| cede <store> <runs glob> <control_id>... [options]"
+        )
 
     def short_desc(self):
-        return "Add files collected by hand to a poland store's manifest, as a new manual row or a row's missing files"
+        return "Add, fill or cede a poland store's manual rows, of files collected by hand"
 
     def long_desc(self):
         return self.__doc__
@@ -273,7 +312,7 @@ class PolandIngest(ScrapyCommand):
         super().add_options(parser)
         parser.add_argument("--manifests", default="manifests", help="The directory of the manifests' copies")
         parser.add_argument("--apply", action="store_true", help="Write the changes (otherwise, a dry run)")
-        group = parser.add_argument_group("new")
+        group = parser.add_argument_group("add")
         group.add_argument("--control", help="The control ID, if not the folder's name or the zip's top folder")
         group.add_argument("--url", help="The procedure's URL, if not the notes' Source line")
         group.add_argument("--procedure-id", help="The platform's procedure ID, if not in the URL ('' for none)")
@@ -299,16 +338,27 @@ class PolandIngest(ScrapyCommand):
         group.add_argument(
             "--notes", action="append", default=[], help="A notes file, or a zip of <control_id>/notes*.txt"
         )
+        group = parser.add_argument_group("cede")
+        group.add_argument(
+            "--except",
+            dest="excepted",
+            action="append",
+            default=[],
+            metavar="TITLE",
+            help="A manual file's title that the crawled row can lack (repeatable)",
+        )
 
     def run(self, args, opts):
-        if len(args) == 3 and args[0] == "new":  # noqa: PLR2004
-            self.ingest_new(args[1], Path(args[2]), opts)
+        if len(args) == 3 and args[0] == "add":  # noqa: PLR2004
+            self.add(args[1], Path(args[2]), opts)
         elif len(args) >= 4 and args[0] == "fill":  # noqa: PLR2004
-            self.ingest_fill(args[1], args[2], [Path(arg) for arg in args[3:]], opts)
+            self.fill(args[1], args[2], [Path(arg) for arg in args[3:]], opts)
+        elif len(args) >= 4 and args[0] == "cede":  # noqa: PLR2004
+            self.cede(args[1], args[2], args[3:], opts)
         else:
             raise UsageError
 
-    def ingest_new(self, store_name, source, opts):
+    def add(self, store_name, source, opts):
         if source.suffix.lower() == ".zip" and not source.is_symlink() and source.is_file():
             items = zip_items(source)
             tops = {item.parts[0] for item in items}
@@ -455,7 +505,7 @@ class PolandIngest(ScrapyCommand):
                 self.report_appeals(control_id, documents, rows, opts.appeals)
             self.write(store, manifests, [by_id[row["control_id"]] for row in rows], writes, touched, opts)
 
-    def ingest_fill(self, store_name, control_id, paths, opts):
+    def fill(self, store_name, control_id, paths, opts):
         received, notes = [], []
         for path in paths:
             if path.suffix.lower() == ".zip" and (opts.unwrap or WRAPPER_RE.match(nfc(path.name))):
@@ -619,3 +669,79 @@ class PolandIngest(ScrapyCommand):
         describe(store, touched)
         save_rows(store, manifests, rows)
         sys.stdout.write(f"Applied, and copied the manifest and coverage to {manifests}\n")
+
+    def cede(self, store_name, runs_glob, controls, opts):
+        """
+        Replace manual rows with a crawl's rows, where the crawl has every file collected by hand.
+
+        A crawl keeps a manual row, but records in coverage.json's manual_comparison which files both have (by
+        SHA-256) and which only one has; the crawled row is in the store's runs/. Keep the crawled row where it loses
+        nothing: it has every file collected by hand, with the same role, and no information the manual row records is
+        lost (like the reason a key file is missing, when the platform doesn't list it).
+
+        The crawled row is the control's latest in the store's runs/<runs glob>, from a crawl that downloaded files.
+        The manual row cedes only if it's manual, the crawled row has the same group, and it has every file of the
+        manual row, by SHA-256, with the same role (or any, if the manual role is other). A manual file also counts if
+        it's a member of a crawled archive (by size and CRC-32), like a platform's zip unpacked by hand, or if its
+        title is given with --except, like a hand-made transcript of a page. The manual row's unavailable key files are
+        printed, to check that the crawled row records them too.
+
+        Then note the change on the control's tasks in the hand collection CSV, and delete the manually collected
+        copies (each identical to a stored file) and the notes and page text, which nothing reads.
+        """
+        store, copy = store_directories(self.settings["FILES_STORE"], opts.manifests, store_name)
+        with manifest_lock(store):
+            rows = read_rows(store, copy)
+            by_id = {row["control_id"]: row for row in rows}
+            crawled = {}
+            runs = sorted((store / "runs").glob(runs_glob))
+            if not runs:
+                raise SystemExit(f"No runs match {store / 'runs' / runs_glob}")
+            for run in runs:
+                with run.open(encoding="utf-8") as f:
+                    for row in map(json.loads, f):
+                        # A crawl with -a downloads=false would seem to lack the files.
+                        if not any(d.get("error") == DOWNLOADS_FALSE_ERROR for d in row["documents"]):
+                            crawled[row["control_id"]] = row
+
+            for control_id in controls:
+                manual, crawl = by_id.get(control_id), crawled.get(control_id)
+                if manual is None or crawl is None:
+                    raise SystemExit(f"{control_id}: not in the store's manifest, or not in the runs")
+                # A crawl without the CSV's split columns leaves the group to the merge, which keeps the row's.
+                crawl = {**crawl, "group": crawl["group"] or manual["group"]}
+                if manual.get("collection") != "manual" or crawl["group"] != manual["group"]:
+                    raise SystemExit(f"{control_id}: not a manual row, or the crawl's group differs")
+                hand, found = stored_files(manual), stored_files(crawl)
+                archived = archived_files(crawl["documents"])
+                missing = []
+                for k in hand.keys() - found.keys():
+                    d = hand.pop(k)
+                    if d["title"] in opts.excepted:
+                        sys.stdout.write(f"{control_id}: excepted: {d['title']}\n")
+                    elif (d["file_size"], crc32(store / d["path"])) in archived:
+                        sys.stdout.write(f"{control_id}: in a crawled archive: {d['title']}\n")
+                    else:
+                        missing.append(d["title"])
+                if missing:
+                    raise SystemExit(f"{control_id}: the crawl lacks {missing}")
+                # A manual "other" records nothing that the crawl's role could lose.
+                if changed := [d["title"] for k, d in hand.items() if d["role"] not in {"other", found[k]["role"]}]:
+                    raise SystemExit(f"{control_id}: roles differ for {changed}")
+                extra = [d for k, d in found.items() if k not in hand]
+                sys.stdout.write(
+                    f"{control_id}: {len(hand)} files the same, {len(extra)} more "
+                    f"({sum(bool(d.get('after_deadline')) for d in extra)} after the deadline); "
+                    f"{manual['status']} -> {crawl['status']}, {crawl['reason']}\n"
+                )
+                for unavailable in manual.get("key_unavailable", []):
+                    sys.stdout.write(
+                        f"    manual row's unavailable key file: {unavailable['role']} {unavailable['title']}\n"
+                    )
+                by_id[control_id] = crawl
+
+            if not opts.apply:
+                sys.stdout.write("Dry run: nothing written (add --apply to write)\n")
+                return
+            save_rows(store, copy, [by_id[row["control_id"]] for row in rows], ceded=set(controls))
+        sys.stdout.write(f"Applied, and copied the manifest and coverage to {copy}\n")

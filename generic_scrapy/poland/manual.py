@@ -27,7 +27,7 @@ def read_rows(store, copy):
         return [json.loads(line) for line in f]
 
 
-def save_rows(store, copy, rows, adopted=()):
+def save_rows(store, copy, rows, ceded=()):
     """Write the rows and the coverage report, as the spider does, and copy both to collect-generic's copy."""
     rows = sorted(rows, key=lambda row: (GROUP_ORDER.get(row["group"], len(GROUP_ORDER)), row["control_id"]))
     write_manifest(store, rows)
@@ -47,7 +47,7 @@ def save_rows(store, copy, rows, adopted=()):
                 for row in rows
                 if row["status"] != "complete"
             ],
-            "manual_comparison": [c for c in coverage.get("manual_comparison", []) if c["control_id"] not in adopted],
+            "manual_comparison": [c for c in coverage.get("manual_comparison", []) if c["control_id"] not in ceded],
             "date_discrepancies": {row["control_id"]: found for row in rows if (found := date_discrepancies(row))},
             "pending_downloads": {
                 row["control_id"]: n

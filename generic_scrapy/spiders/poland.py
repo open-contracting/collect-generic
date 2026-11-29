@@ -886,7 +886,7 @@ class Poland(
             previous = rows.get(row["control_id"])
             if self.groups is None and previous:
                 row["group"] = previous["group"]
-            # A manual row is kept. The comparison lets a person decide whether to adopt the crawled row instead.
+            # A manual row is kept. The comparison lets a person decide whether it cedes to the crawled row.
             if previous and previous.get("collection") == "manual" and stored(row):
                 comparisons.append(compare(row, previous))
             rows[row["control_id"]] = merge(row, previous)

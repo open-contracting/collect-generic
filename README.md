@@ -17,8 +17,8 @@
       - [What arrives](#what-arrives)
       - [Paths and fields](#paths-and-fields)
       - [Safety checks](#safety-checks)
-      - [Ingesting a batch](#ingesting-a-batch)
-      - [Adopting a crawl](#adopting-a-crawl)
+      - [Adding and filling rows](#adding-and-filling-rows)
+      - [Ceding to a crawl](#ceding-to-a-crawl)
     - [Caveats](#caveats)
     - [Continuous collection](#continuous-collection)
   - [`poland_kio_orzeczenia`](#poland_kio_orzeczenia)
@@ -182,7 +182,7 @@ Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`
 
 #### Hand collection
 
-Files that the spider can't collect are collected by hand (by a colleague, or by the PPO), and added to the store with `scrapy polandingest`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandadopt` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
+Files that the spider can't collect are collected by hand (by a colleague, or by the PPO), and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
 
 ##### The queue
 
@@ -219,15 +219,15 @@ A new manual row has `collection: manual`, `source: platform:<host>`, `procedure
 - **No data loss.** Each command is a dry run, unless `--apply`. It holds the store's lock (`common.manifest_lock`) throughout. Before writing, it checks that collect-generic's copy of the store's manifest (`manifests/<store>/manifest.json`, or under `--manifests`) is the same as the store's. It never overwrites a file: each destination must not exist, and each copy's size must be the received file's. Then it writes the manifest atomically (`common.write_manifest`), updates `coverage.json` (counts, `not_found`, `date_discrepancies` and `pending_downloads`), and copies both to `manifests/<store>/`.
 - **Replacing a manual row** (`--replace`) keeps the row's stored files that the batch doesn't have, as a crawl does. A received file identical to a stored one (by SHA-256) isn't copied again. A different file at the same path is saved beside it, with the first 8 characters of its SHA-256 added to its name, as the spider does, and a different `notes.txt` or `page.txt` as `notes_2.txt` or `page_2.txt`.
 
-##### Ingesting a batch
+##### Adding and filling rows
 
 Run the commands from the repository's root. Each takes a store under `FILES_STORE` (`poland_tender_documents` or `poland_kio_tender_documents`). Read the dry run's output, then run it again with `--apply`.
 
 **A control's folder, or its zip,** becomes the control's manual row:
 
 ```
-scrapy polandingest new poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip
-scrapy polandingest new poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip --apply
+scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip
+scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip --apply
 ```
 
 It prints the row's folder, its files by role, how many were published after the deadline, the status before and after, and each line of the `DOWNLOADED` section that matches no received file. It stops if:
@@ -242,24 +242,24 @@ A listed file that couldn't be collected is recorded without a path with `--miss
 **Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
 
 ```
-scrapy polandingest fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip
-scrapy polandingest fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip --apply
+scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip
+scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip --apply
 ```
 
 Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
 
 Then update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`), and tell whoever builds the corpus which cases changed.
 
-##### Adopting a crawl
+##### Ceding to a crawl
 
 A crawl keeps a manual row, but records in `coverage.json`'s `manual_comparison` which files both have (by SHA-256) and which only one has; the crawled row is in the store's `runs/`. Keep the crawled row where it loses nothing: it has every manually collected file, with the same role, and no information the manual row records is lost (like the reason a key file is missing, when the platform doesn't list it). Then:
 
 ```
-scrapy polandadopt poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25
-scrapy polandadopt poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
+scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25
+scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
 ```
 
-replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `polandingest`. Note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
+replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. Note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
 
 #### Caveats
 
