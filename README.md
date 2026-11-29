@@ -184,6 +184,17 @@ Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`
 
 Files that the spider can't collect are collected by hand (by a colleague, or by the PPO), and added to the store with `scrapy polandingest`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandadopt` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
 
+##### The queue
+
+The tasks are in oecd-poland's `labels/hand_collection.csv` (CRLF line endings), one row per task (a control can have several), with:
+
+- `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
+- `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
+- `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
+- `procedure_url`, `notice_ids`, `bid_deadline` (Polish time) and the case's `authority` and `subject`.
+
+To share the queue, serve a copy over HTTP, so that edits don't reach the colleague half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
+
 ##### What arrives
 
 - **A control's folder**, usually zipped as `<control_id>.zip` with one `<control_id>/` folder inside. It holds the files, in subfolders as on the platform, a `notes.txt` and sometimes a `page.txt` (the text of the procedure's page). `notes.txt` has:
