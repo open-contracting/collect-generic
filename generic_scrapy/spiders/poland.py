@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import asyncio
 import collections
@@ -112,6 +112,18 @@ def open_procedure(store, documents):
     paths = [store / d["data_path"] for d in documents if d.get("data_path")]
     kinds = {ted_xml_open(path.read_text(encoding="utf-8")) for path in paths}
     return True in kinds and False not in kinds
+
+
+def opened_on(documents, deadline):
+    """Return whether an opening report is dated the deadline's day, showing that the deadline wasn't extended."""
+    return any(
+        not notice(d)
+        and OPENING_REPORT_RE.search(text := document_text(d))
+        and not NOT_OPENING_REPORT_RE.search(text)
+        and (published := parse_datetime(d.get("published_at")))
+        and published.date() == deadline.astimezone(published.tzinfo).date()
+        for d in documents
+    )
 
 
 def first_round_deadline(documents, final):
@@ -774,7 +786,9 @@ class Poland(
                 for d in row["documents"]
                 if not (match := OJS_COPY_RE.search(d["title"])) or str(int(match.group(1))) not in numbers
             ]
-            if notice_deadline and not any(extends(d, notice_deadline) for d in others):
+            if notice_deadline and (
+                opened_on(others, notice_deadline) or not any(extends(d, notice_deadline) for d in others)
+            ):
                 row["bid_deadline_final"] = notice_deadline.isoformat()
 
         final = parse_datetime(row["bid_deadline_final"])
