@@ -1,8 +1,9 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import asyncio
+import datetime as dt
 import html
 import io
 import json
@@ -17,6 +18,7 @@ from scrapy.http import JsonRequest
 from generic_scrapy.poland.common import (
     HTML_PAGE_ERROR,
     TENDER_ID_RE,
+    WARSAW,
     compact,
     host,
     normalize_url,
@@ -37,6 +39,7 @@ TITLE_RE = re.compile(r"<TITLE>\s*<P>([^<]+)")
 LOT_SUFFIX_RE = re.compile(r"\s*(?:część|cz\.)\s*\w+$", re.IGNORECASE)
 # Seconds to wait before retrying a request that TED's firewall challenged.
 TED_CHALLENGE_DELAYS = (30, 120)
+POLISH_OFFSETS = {dt.timedelta(hours=1), dt.timedelta(hours=2)}
 TED_URL_FIELDS = ("document-url-lot", "document-restricted-url-lot", "submission-url-lot")
 TED_FIELDS = [
     "publication-number",
@@ -218,11 +221,11 @@ class TEDMixin:
     def ted_deadline(notice):
         times = notice.get("deadline-receipt-tender-time-lot") or []
         deadlines = [
-            parse_datetime(f"{date[:10]}T{times[i]}" if i < len(times) and times[i] else date)
+            ted_datetime(f"{date[:10]}T{times[i]}" if i < len(times) and times[i] else date)
             for i, date in enumerate(notice.get("deadline-receipt-tender-date-lot") or [])
         ]
         # Pre-eForms notices have one deadline, for tenders or requests to participate, as "deadline-receipt-request".
-        requests = map(parse_datetime, notice.get("deadline-receipt-request") or [])
+        requests = map(ted_datetime, notice.get("deadline-receipt-request") or [])
         return max(filter(None, deadlines), default=None) or max(filter(None, requests), default=None)
 
     @classmethod
@@ -387,6 +390,14 @@ def same_procedure(notice, other):
     return bool(titles & {compact(title) for title in (other.get("title-proc") or {}).values()})
 
 
+def ted_datetime(value):
+    """Parse a TED datetime. Some buyers give Poland's offset for the other season: correct it, keeping the time."""
+    value = parse_datetime(value)
+    if value and value.utcoffset() in POLISH_OFFSETS and value.utcoffset() != value.replace(tzinfo=WARSAW).utcoffset():
+        return value.replace(tzinfo=WARSAW)
+    return value
+
+
 def ted_xml_deadline(xml):
     """
     Return the bid deadline that a TED notice's XML sets, or None, and whether it has a time.
@@ -400,7 +411,7 @@ def ted_xml_deadline(xml):
     for period in selector.xpath("//TenderSubmissionDeadlinePeriod"):
         date, time = period.xpath("string(EndDate)").get(), period.xpath("string(EndTime)").get()
         if date:
-            deadlines.append((parse_datetime(f"{date[:10]}T{time}" if time else date), bool(time)))
+            deadlines.append((ted_datetime(f"{date[:10]}T{time}" if time else date), bool(time)))
     for form in selector.xpath("//*[DATE_RECEIPT_TENDERS]"):
         date, time = form.xpath("string(DATE_RECEIPT_TENDERS)").get(), form.xpath("string(TIME_RECEIPT_TENDERS)").get()
         if date:
