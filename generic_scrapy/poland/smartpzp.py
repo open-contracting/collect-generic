@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-22"
+__generated_at__ = "2026-11-28"
 
 import io
 import re
@@ -14,6 +14,7 @@ import scrapy
 
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
+    EMPTY_FILE_ERROR,
     UNSAFE_FILENAME_RE,
     node_text,
     normalize_space,
@@ -323,6 +324,10 @@ class SmartPZPMixin:
                     entry["error"] = (
                         f"HTTP {response.status}" if response.status != HTTPStatus.OK else "not in the download"
                     )
+                    continue
+                # The platform answers a file it no longer has with an empty body.
+                if not body:
+                    entry["error"] = EMPTY_FILE_ERROR
                     continue
                 path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{key}__{entry['file_name']}"))
                 # The documents are downloaded on every crawl, so keep an earlier version that differs.

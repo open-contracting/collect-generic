@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-24"
+__generated_at__ = "2026-11-28"
 
 import asyncio
 import collections
@@ -17,6 +17,8 @@ import scrapy
 from generic_scrapy.base_spiders.base_spider import BaseSpider
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
+    EMPTY_FILE_ERROR,
+    EMPTY_SHA256,
     HTML_PAGE_ERROR,
     HTML_RE,
     MAX_FILE_SIZE,
@@ -232,7 +234,7 @@ def merge(row, previous):
     links = collections.defaultdict(list)
     reasons = {}
     for document in previous["documents"]:
-        if document.get("path"):
+        if has_file(document):
             for key in identities(document):
                 old[key].append(document)
             if "links" in Path(document["path"]).parts:
@@ -418,9 +420,14 @@ def set_status(row, files):
             row["status"], row["reason"] = "partial", RESTRICTED_REASON
 
 
+def has_file(document):
+    """Return whether the document has a stored file that isn't empty."""
+    return bool(document.get("path")) and document.get("sha256") != EMPTY_SHA256
+
+
 def stored(row):
     """Return whether the row has a saved file other than a notice."""
-    return any(document.get("path") and not notice(document) for document in row["documents"])
+    return any(has_file(document) and not notice(document) for document in row["documents"])
 
 
 def compare(row, previous):
@@ -915,7 +922,7 @@ class Poland(
         for entry, path, request in sorted(files, key=lambda f: (f[0]["role"] in MINOR_ROLES, f[0]["size"] or 0)):
             saved = path
             # Re-runs with the same crawl_time resume, as Marketplanet downloads aren't cached.
-            if not (directory / path).exists():
+            if not (directory / path).exists() or (not (directory / path).stat().st_size and entry["size"] != 0):
                 size = entry["size"] or 0
                 if size > SKIPPABLE_FILE_SIZE and (category := skippable(entry["title"], entry.get("file_name"))):
                     # Kept if the download fails, so that the status doesn't depend on skip_large.
@@ -938,8 +945,14 @@ class Poland(
                     {"download_timeout": 1800, "max_retry_times": 1, "download_maxsize": MAX_FILE_SIZE}
                 )
                 response = await self.fetch_file(request)
+                # The HTTP cache keeps an empty response.
+                if response.status == HTTPStatus.OK and not response.body:
+                    response = await self.fetch_file(request.replace(meta={**request.meta, "dont_cache": True}))
                 if response.status != HTTPStatus.OK:
                     entry["error"] = f"HTTP {response.status}"
+                    continue
+                if not response.body and entry["size"] != 0:
+                    entry["error"] = EMPTY_FILE_ERROR
                     continue
                 # Platforms answer missing files, expired links and blocks with an HTML page. Check the body, not
                 # the Content-Type, which some servers set to text/html for real documents.

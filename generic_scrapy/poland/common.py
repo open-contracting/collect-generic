@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-23"
+__generated_at__ = "2026-11-28"
 
 import bz2
 import collections
@@ -22,6 +22,8 @@ from urllib.parse import urlparse
 import pymupdf
 
 HTML_PAGE_ERROR = "HTML page instead of the file"
+EMPTY_FILE_ERROR = "empty response instead of the file"
+EMPTY_SHA256 = hashlib.sha256().hexdigest()
 DOWNLOADS_FALSE_ERROR = "not downloaded (downloads=false)"
 # Design documentation and bills of quantities over this size are recorded but not downloaded (see skippable()).
 SKIPPABLE_FILE_SIZE = 100 * 1000 * 1000
