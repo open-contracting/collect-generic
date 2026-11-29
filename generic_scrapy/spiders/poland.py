@@ -245,11 +245,12 @@ def first_notice_deadline(documents, notice_ids):
     """
     Return the bid deadline of the procedure's first contract notice that has one, or None.
 
-    Only notices of the kind the control cites (TED or BZP) count, as a row can also hold another procedure's notices.
-    Among notices published the same day (a notice's versions, or lots), the earliest deadline counts.
+    Only notices of the kind the control cites (TED or BZP) count, as a row can also hold another procedure's notices;
+    all count if it cites none. Among notices published the same day (a notice's versions, or lots), the earliest
+    deadline counts.
     """
-    ted = any("BZP" not in n for n in notice_ids)
-    bzp = any("BZP" in n for n in notice_ids)
+    ted = any("BZP" not in n for n in notice_ids) or not notice_ids
+    bzp = any("BZP" in n for n in notice_ids) or not notice_ids
     notices = [
         d
         for d in documents
