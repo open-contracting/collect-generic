@@ -252,11 +252,12 @@ def first_notice_deadline(documents, notice_ids):
         and notice(d)
         and (ted if (d.get("url") or "").startswith("https://ted.europa.eu/") else bzp)
     ]
-    days = [(d.get("published_at") or "")[:10] for d in notices if d.get("role") == "notice"]
+    # Contract notices, not corrigenda: a second lot's contract notice published the same day is a notice_change.
+    contract = [d for d in notices if d.get("role") == "notice" or re.search(r"\(cn[-)]|^ContractNotice", d["title"])]
+    days = [(d.get("published_at") or "")[:10] for d in contract if d.get("role") == "notice"]
     if not days:
         return None
-    # Notices published the first day can be labelled notice_change, like a second lot's contract notice.
-    return min(parse_datetime(d["bid_deadline"]) for d in notices if (d.get("published_at") or "")[:10] == min(days))
+    return min(parse_datetime(d["bid_deadline"]) for d in contract if (d.get("published_at") or "")[:10] == min(days))
 
 
 def files(documents):
@@ -621,6 +622,8 @@ class Poland(
             notices.extend(self.bzp_documents(resolutions, directory))
         for document in notices:
             document["notice"] = True
+        ted = [d for d in notices if (d.get("url") or "").startswith("https://ted.europa.eu/")]
+        await self.save_ted_data(ted, directory, ted_notices)
         row["documents"].extend(notices)
         # The deadline first announced, as a control can cite a later notice of its procedure.
         if first := first_notice_deadline(row["documents"], row["notice_ids"]):
@@ -636,8 +639,7 @@ class Poland(
                 if published := parse_datetime(document.get("published_at")):
                     document["after_deadline"] = published > final
         row["first_appeal_at"] = first_appeal_at(row["documents"])
-        ted = [d for d in notices if (d.get("url") or "").startswith("https://ted.europa.eu/")]
-        await self.save_ted_notices(ted, directory, ted_notices)
+        await self.save_ted_notices(ted, directory)
 
         # A link to another site has no file name, but counts as a file that wasn't downloaded. Notices alone don't
         # make a procedure's documents found.

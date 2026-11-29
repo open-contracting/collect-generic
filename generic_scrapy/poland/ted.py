@@ -11,6 +11,7 @@ import tarfile
 from http import HTTPStatus
 from pathlib import Path
 
+from scrapy import Selector
 from scrapy.http import JsonRequest
 
 from generic_scrapy.poland.common import (
@@ -81,10 +82,15 @@ class TEDMixin:
                 # Some buyers reuse a procedure identifier across procedures.
                 notices = [n for n in procedure_notices if same_procedure(notice, n)] or notices
         elif reference := ojs_reference(notice):
-            # Pre-eForms corrigenda have no procedure identifier, but cite the notice's OJ S number.
+            # Pre-eForms corrigenda have no procedure identifier, but cite the notice's OJ S number. The full-text
+            # search also matches other notices, even other countries', so keep one only if its XML corrects this one.
             corrigenda = await self.ted_search(f'notice-type=corr AND FT~"{reference}"')
             if isinstance(corrigenda, list):
-                notices = [notice, *corrigenda]
+                notices = [notice]
+                for corrigendum in corrigenda:
+                    xml, _ = await self.ted_notice_xml(corrigendum["publication-number"], corrigendum)
+                    if xml and ted_xml_corrects(xml) == reference:
+                        notices.append(corrigendum)
         # Later notices can correct the reference number.
         latest = max(
             (n for n in notices if n.get("internal-identifier-proc") and n.get("notice-type", "").startswith("cn")),
@@ -230,21 +236,39 @@ class TEDMixin:
             )
         return documents
 
-    async def save_ted_notices(self, documents, directory, notices):
+    async def save_ted_data(self, documents, directory, notices):
         """
-        Save each TED notice's XML, and the Polish PDF of each published before the bid deadline.
+        Save each TED notice's XML, its data in full (eForms, or TED's earlier schema), and take its bid deadline.
 
-        ``notices`` are the notices' search results, by publication number. The XML is the notice's data in full
-        (eForms, or TED's earlier schema), for exact fields; the PDF is the text that reaches the model.
+        ``documents`` are in publication order. ``notices`` are the notices' search results, by publication number.
         """
+        previous = None
         for document in documents:
             number = document["url"].rsplit("/", 1)[1]
-            if not document.get("data_path") and (notice := notices.get(number)):
+            path = Path("ted", f"{number}.xml")
+            xml = (directory / path).read_text(encoding="utf-8") if (directory / path).exists() else None
+            if xml is None and (notice := notices.get(number)):
                 xml, _ = await self.ted_notice_xml(number, notice)
                 if xml:
-                    path = Path("ted", f"{number}.xml")
                     write_bytes(directory / path, xml.encode())
-                    document["data_path"] = str(Path(directory.name, path))
+            if not xml:
+                continue
+            document["data_path"] = str(Path(directory.name, path))
+            # The search API gives a corrigendum the notice's deadline even if it doesn't change it.
+            deadline, timed = ted_xml_deadline(xml)
+            if deadline and not timed:
+                # A corrigendum can change the date and not the time.
+                if previous:
+                    deadline = deadline.replace(hour=previous.hour, minute=previous.minute)
+                elif (api := parse_datetime(document.get("bid_deadline"))) and api.date() == deadline.date():
+                    deadline = api
+            document["bid_deadline"] = deadline.isoformat() if deadline else None
+            previous = deadline or previous
+
+    async def save_ted_notices(self, documents, directory):
+        """Save the Polish PDF of each TED notice published before the bid deadline."""
+        for document in documents:
+            number = document["url"].rsplit("/", 1)[1]
             if document["path"] or document.get("after_deadline"):
                 continue
             document["file_name"] = f"{number}.pdf"
@@ -317,3 +341,36 @@ def same_procedure(notice, other):
         if (other.get("notice-type") or "").startswith("can") and other_published and other_published < published:
             return False
     return bool(titles & {compact(title) for title in (other.get("title-proc") or {}).values()})
+
+
+def ted_xml_deadline(xml):
+    """
+    Return the bid deadline that a TED notice's XML sets, or None, and whether it has a time.
+
+    eForms gives each lot's (BT-131), and the latest counts; TED's earlier schema gives a contract notice's in
+    DATE_RECEIPT_TENDERS and a corrigendum's as the new value of section IV.2.2, whose time can be left out.
+    """
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    deadlines = []  # (deadline, whether it has a time)
+    for period in selector.xpath("//TenderSubmissionDeadlinePeriod"):
+        date, time = period.xpath("string(EndDate)").get(), period.xpath("string(EndTime)").get()
+        if date:
+            deadlines.append((parse_datetime(f"{date[:10]}T{time}" if time else date), bool(time)))
+    for form in selector.xpath("//*[DATE_RECEIPT_TENDERS]"):
+        date, time = form.xpath("string(DATE_RECEIPT_TENDERS)").get(), form.xpath("string(TIME_RECEIPT_TENDERS)").get()
+        if date:
+            deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
+    for change in selector.xpath("//CHANGE[starts-with(normalize-space(WHERE/SECTION), 'IV.2.2')]"):
+        date, time = change.xpath("string(NEW_VALUE/DATE)").get(), change.xpath("string(NEW_VALUE/TIME)").get()
+        if date:
+            deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
+    deadlines = [(deadline, timed) for deadline, timed in deadlines if deadline]
+    return max(deadlines, key=lambda item: item[0], default=(None, False))
+
+
+def ted_xml_corrects(xml):
+    """Return the OJ S number of the notice that a pre-eForms corrigendum's XML corrects, like "2023/S 002-003421"."""
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    return selector.xpath("normalize-space(//COMPLEMENTARY_INFO/NOTICE_NUMBER_OJ)").get() or None
