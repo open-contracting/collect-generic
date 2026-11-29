@@ -19,6 +19,7 @@ import zlib
 from pathlib import Path
 from typing import NamedTuple
 
+from nutcracker.archive import safe_member
 from scrapy.commands import ScrapyCommand
 from scrapy.exceptions import UsageError
 
@@ -77,13 +78,11 @@ def nfc(text):
 
 
 def safe_parts(name):
-    """Return a relative path's NFC parts, or exit if it's absolute, climbs out (``..``) or has control characters."""
+    """Return a relative path's NFC parts, or exit if nutcracker's ``safe_member`` rejects it."""
     name = nfc(name).replace("\\", "/")
     parts = tuple(part for part in name.split("/") if part not in {"", "."})
-    if name.startswith("/") or re.match(r"[A-Za-z]:", name) or ".." in parts or not parts:
+    if not safe_member(name) or not parts:
         raise SystemExit(f"Unsafe path: {name!r}")
-    if any(ord(character) < 32 for character in name):  # noqa: PLR2004
-        raise SystemExit(f"Control character in path: {name!r}")
     return parts
 
 
