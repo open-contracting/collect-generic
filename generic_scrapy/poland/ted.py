@@ -136,7 +136,13 @@ class TEDMixin:
         urls = [normalize_url(url) for url in urls]
         for url in urls:
             if match := TENDER_ID_RE.search(url):
-                return {**result, "tender_id": match.group(0)}
+                tender_id = match.group(0)
+                # Buyers copy another procedure's link into a notice (KIO_1224_26, KU_17_26).
+                if not await self.tender_has_reference(tender_id, result["references"]) and (
+                    found := await self.ezamowienia_tender_id(publication_number, notice)
+                ):
+                    tender_id = found
+                return {**result, "tender_id": tender_id}
         if any(host(url) == "ezamowienia.gov.pl" for url in urls) and (
             tender_id := await self.ezamowienia_tender_id(publication_number, notice)
         ):

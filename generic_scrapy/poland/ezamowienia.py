@@ -143,6 +143,14 @@ class EZamowieniaMixin:
             return {**result, "urls": [normalize_url(match.group(1))]}
         return {**result, "error": f"{notice}: no documents URL in the notice"}
 
+    async def tender_has_reference(self, tender_id, references):
+        """Return whether the tender's reference number is one of ``references``, or either is unknown."""
+        if not (references := [compact(reference) for reference in references if compact(reference)]):
+            return True
+        tender = await self.get_json(self.TENDER_URL.format(id=tender_id))
+        number = compact(tender.get("referenceNumber")) if isinstance(tender, dict) else ""
+        return not number or any(reference in number or number in reference for reference in references)
+
     async def ezamowienia_tender_id(self, publication_number, notice):
         """Return the ID of the e-Zamówienia tender by the notice's buyer that the TED notice announces."""
         number, _, year = publication_number.partition("-")
