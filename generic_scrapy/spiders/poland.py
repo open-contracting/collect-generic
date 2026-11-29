@@ -44,7 +44,7 @@ from generic_scrapy.poland.links import LinksMixin
 from generic_scrapy.poland.logintrade import LogintradeMixin
 from generic_scrapy.poland.marketplanet import MARKETPLANET_HOSTS, MarketplanetMixin
 from generic_scrapy.poland.smartpzp import SMARTPZP_SLOT, SmartPZPMixin
-from generic_scrapy.poland.ted import TEDMixin, ted_publication_number
+from generic_scrapy.poland.ted import TEDMixin, ted_publication_number, ted_xml_open
 from generic_scrapy.poland.zeto import ZETO_HOSTS, ZETO_OFFER_RE, ZetoMixin
 
 JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
@@ -99,6 +99,44 @@ def after_deadline(document, published, deadline):
     midnight = published.timetz().replace(tzinfo=None) == dt.time()
     same_day = published.date() == deadline.astimezone(published.tzinfo).date()
     return midnight and same_day and bool(OPENING_RE.search(document_text(document)))
+
+
+def open_procedure(store, documents):
+    """Return whether the row's TED notices say its procedure is open, and none says otherwise."""
+    paths = [store / d["data_path"] for d in documents if d.get("data_path")]
+    kinds = {ted_xml_open(path.read_text(encoding="utf-8")) for path in paths}
+    return True in kinds and False not in kinds
+
+
+def first_round_deadline(documents, final):
+    """
+    Return the deadline of an open procedure whose opening report precedes the final deadline, or None.
+
+    An open procedure has one offers deadline, set by its notice and their changes. A platform's later deadline is for
+    additional offers from tied bidders (art. 248) or a repeated step, so the deadline is the latest notice deadline on
+    or before the first opening report.
+    """
+    reports = [
+        published
+        for d in documents
+        if not notice(d)
+        and OPENING_REPORT_RE.search(text := document_text(d))
+        and not NOT_OPENING_REPORT_RE.search(text)
+        and (published := parse_datetime(d.get("published_at")))
+        and published.date() < final.astimezone(published.tzinfo).date()
+    ]
+    if not reports:
+        return None
+    first = min(reports)
+    deadlines = [
+        (parse_datetime(d.get("published_at")), parse_datetime(d["bid_deadline"]))
+        for d in documents
+        if notice(d) and d.get("bid_deadline")
+    ]
+    # A notice after the opening that sets a later deadline is for lots with their own deadlines.
+    if any(published and published > first and deadline > first for published, deadline in deadlines):
+        return None
+    return max((deadline for _, deadline in deadlines if deadline <= first), default=None)
 
 
 def document_text(document):
@@ -290,8 +328,8 @@ MODIFIED_RE = re.compile(r"po zmian|po modyfikac", re.IGNORECASE)
 # Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
 EARLY_DAYS = 3
 OPENING_REPORT_RE = re.compile(r"informacj\w* z otwarcia|z otwarcia ofert|protok\w* z otwarcia|otwarcie ofert\b")
-# A deadline change ("zmiana terminu składania i otwarcia ofert"), or a later round's opening.
-NOT_OPENING_REPORT_RE = re.compile(r"zmian|termin|przesuni|dodatkow|ponown")
+# A deadline change ("zmiana terminu składania i otwarcia ofert"), a later round's opening, or an invitation to it.
+NOT_OPENING_REPORT_RE = re.compile(r"zmian|termin|przesuni|dodatkow|ponown|spotkani|zaprosz")
 
 
 def date_discrepancies(row):
@@ -719,7 +757,15 @@ class Poland(
             if notice_deadline and not any(extends(d, notice_deadline) for d in row["documents"]):
                 row["bid_deadline_final"] = notice_deadline.isoformat()
 
-        if final := parse_datetime(row["bid_deadline_final"]):
+        final = parse_datetime(row["bid_deadline_final"])
+        if (
+            final
+            and open_procedure(directory.parent, row["documents"])
+            and (earlier := first_round_deadline(row["documents"], final))
+        ):
+            row["bid_deadline_final"] = earlier.isoformat()
+            final = earlier
+        if final:
             for document in row["documents"]:
                 if published := parse_datetime(document.get("published_at")):
                     document["after_deadline"] = after_deadline(document, published, final)

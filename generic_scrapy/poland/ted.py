@@ -425,6 +425,17 @@ def ted_xml_described_deadline(xml):
     return parse_datetime(f"{year}-{month}-{day} {int(hour):02d}:{minute}")
 
 
+def ted_xml_open(xml):
+    """Return whether a TED notice's procedure is open (przetarg nieograniczony), or None if it doesn't say."""
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    if code := selector.xpath("normalize-space(//ProcedureCode[@listName='procurement-procedure-type'])").get():
+        return code == "open"
+    if selector.xpath("//*[starts-with(local-name(), 'PT_')]"):
+        return bool(selector.xpath("//PT_OPEN"))
+    return None
+
+
 def ted_xml_changed_notice(xml):
     """Return the publication number of the notice that an eForms change notice changes (BT-758), or None."""
     selector = Selector(text=xml, type="xml")
