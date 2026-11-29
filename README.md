@@ -74,7 +74,7 @@ A file's `state` is the files table's heading (e.g. *Pierwotne dokumenty zamówi
 
 ##### Logintrade
 
-With the `logintrade` adapter, a documents URL on `*.logintrade.net` is either the procedure's page (`zapytania_email,<id>,<hash>.html`) or the buyer's page, in which case the procedure is found by searching the buyer's statutory procedures (`/rejestracja/ustawowe.html`) for the reference number. The spider saves the procedure page and its attachments under `<control_id>/logintrade-<id>/`, and takes the bid deadline from the page.
+With the `logintrade` adapter, a documents URL on `*.logintrade.net` is either the procedure's page (`zapytania_email,<id>,<hash>.html`) or the buyer's page, in which case the procedure is found by its reference number. The spider saves the procedure page and its attachments under `<control_id>/logintrade-<id>/`, each attachment as `attachments/<attachment id>__<name>`, and takes the bid deadline from the page.
 
 Some buyers require a login for attachments, and some for every page, including the search (HTTP 401).
 

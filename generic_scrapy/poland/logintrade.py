@@ -1,7 +1,9 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-19"
+__generated_at__ = "2026-11-29"
 
+import base64
+import binascii
 import re
 from http import HTTPStatus
 from pathlib import Path
@@ -24,10 +26,18 @@ from generic_scrapy.poland.marketplanet import MARKETPLANET_DATETIME_RE
 
 LOGINTRADE_PROCEDURE_RE = re.compile(r"/zapytania_email,(\d+),\w+\.html")
 LOGINTRADE_DATETIME_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4}) - (\d{2}:\d{2})")
+LOGINTRADE_ATTACHMENT_RE = re.compile(r"getAttachmentUnlogged,([\w+/=-]+)\.html")
 
 
 class LogintradeMixin:
-    """Collect procedures' files from buyers' Logintrade platforms, for the Poland spider."""
+    """
+    Collect procedures' files from buyers' Logintrade platforms, for the Poland spider.
+
+    From the buyer's page, the procedure is found by searching its statutory procedures
+    (``/rejestracja/ustawowe.html``) for the reference number. An attachment's link
+    (``getAttachmentUnlogged,<token>.html``) is the same across sessions, and its token is the base64 of
+    ``<sha1>$<sha256>$<module>$<id>``; the hashes aren't the file's.
+    """
 
     async def collect_logintrade(self, url, references, directory, other_urls=(), deadlines=()):
         """Find the procedure on Logintrade and download its files. Return its URLs, deadline and files."""
@@ -117,7 +127,8 @@ class LogintradeMixin:
                     "superseded": False,
                     "state": None,
                 }
-                path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{len(hrefs):03d}__{title}"))
+                prefix = logintrade_attachment_id(href) or f"{len(hrefs):03d}"
+                path = Path(subdirectory, "attachments", UNSAFE_FILENAME_RE.sub("_", f"{prefix}__{title}"))
                 # The size is rounded to two decimal places: one outside the rounding shows that the file changed.
                 tolerance = size_tolerance(node_text(div.css(".attachment-size")), 1000)
                 meta = {"remote_size": entry["size"], "size_tolerance": tolerance}
@@ -125,6 +136,18 @@ class LogintradeMixin:
                 result["documents"].append(entry)
         await self.download_files(directory, files)
         return result
+
+
+def logintrade_attachment_id(href):
+    """Return the attachment's ID, from its link's token (base64 of "<sha1>$<sha256>$<module>$<id>"), or None."""
+    if not (match := LOGINTRADE_ATTACHMENT_RE.search(href)):
+        return None
+    token = match.group(1)
+    try:
+        number = base64.b64decode(token + "=" * (-len(token) % 4)).decode().rsplit("$", 1)[-1]
+    except binascii.Error, UnicodeDecodeError:
+        return None
+    return number if number.isdigit() else None
 
 
 def logintrade_deadline(response):
