@@ -58,7 +58,10 @@ TED_FIELDS = [
 
 
 # A corrigendum's section IV.2.2: "IV.2.2", "IV Termin składania ofert…", "IV 2.2) Termin…", "4 IV 2" (section, label).
-DEADLINE_CHANGE_RE = re.compile(r"\s*(?:IV\.2\.2|(?:4 )?IV\s+(?:2\.2\b|2$|Termin składania))")
+DEADLINE_CHANGE_RE = re.compile(r"\s*(?:(?:IV\s+)?IV\.2\.2|(?:4 )?IV\s+(?:2\.2\b|2$|Termin składania))")
+# A corrigendum's new value as text: "Data: 07/06/2023 Czas lokalny: 10:00".
+CHANGED_DATE_RE = re.compile(r"(?:Data|Date):\s*(\d{2})/(\d{2})/(\d{4})")
+CHANGED_TIME_RE = re.compile(r"(?:Czas lokalny|Local time):\s*(\d{1,2}):(\d{2})")
 
 # "Termin składania ofert: 21/07/2026 r. godz. 10:00", "02/07/2024 10:00:00 (UTC+2)".
 DESCRIBED_DEADLINE_RE = re.compile(
@@ -406,6 +409,12 @@ def ted_xml_deadline(xml):
         if not DEADLINE_CHANGE_RE.match(" ".join(change.xpath("WHERE/SECTION/text() | WHERE/LABEL/text()").getall())):
             continue
         date, time = change.xpath("string(NEW_VALUE/DATE)").get(), change.xpath("string(NEW_VALUE/TIME)").get()
+        text = " ".join(change.xpath("NEW_VALUE//text()").getall())
+        if not date and (match := CHANGED_DATE_RE.search(text)):
+            day, month, year = match.groups()
+            date = f"{year}-{month}-{day}"
+            if match := CHANGED_TIME_RE.search(text):
+                time = f"{int(match.group(1)):02d}:{match.group(2)}"
         if date:
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
     deadlines = [(deadline, timed) for deadline, timed in deadlines if deadline]
