@@ -107,6 +107,9 @@ ROLES = [
         "swz",
         r"^[\W\d]*(?:swz|idw|tom i|specyfikacj\w* warunk|instrukcj\w* dla wykonawc)\b(?!.*\bzał\.?\s*(?:nr\s*)?\d)",
     ),
+    # The procurement documents in one archive, like "Dokumenty zamówienia P_4_0032_2024 (bez zał. 12).zip". This goes
+    # by the name only: a ZIP file's `members` could tell whether it holds the SWZ.
+    ("swz", r"^[\W\d]*dokument\w* (?:zamówienia|postępowania)\b.*\.(?:zip|7z|rar)$"),
     ("annex", r"załącznik|\bza[lł]\.?\s*(?:nr|\d)|\bzal\b"),
     # Some buyers (e.g. PKP PLK) call the SWZ the "Instrukcja dla Wykonawców" (IDW), or volume I ("Tom I").
     ("swz", r"\bswz\b|specyfikacj\w* warunk\w* zamówienia|\bidw\b|instrukcj\w* dla wykonawc|\btom i\b"),
