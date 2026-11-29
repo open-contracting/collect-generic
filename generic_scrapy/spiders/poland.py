@@ -42,7 +42,7 @@ from generic_scrapy.poland.common import (
     zip_members,
 )
 from generic_scrapy.poland.eb2b import EB2B_HOSTS, EB2B_LIMIT_ERROR, EB2B_LIMIT_RE, EB2B_SLOT, EB2BMixin
-from generic_scrapy.poland.ezamowienia import DELETED_AUTOMATICALLY, EZamowieniaMixin
+from generic_scrapy.poland.ezamowienia import DELETED_AUTOMATICALLY, EZamowieniaMixin, bzp_html_open
 from generic_scrapy.poland.josephine import JOSEPHINE_HOST, JosephineMixin
 from generic_scrapy.poland.links import LinksMixin
 from generic_scrapy.poland.logintrade import LogintradeMixin
@@ -110,9 +110,15 @@ def after_deadline(document, published, deadline):
 
 
 def open_procedure(store, documents):
-    """Return whether the row's TED notices say its procedure is open, and none says otherwise."""
-    paths = [store / d["data_path"] for d in documents if d.get("data_path")]
-    kinds = {ted_xml_open(path.read_text(encoding="utf-8")) for path in paths}
+    """Return whether the row's notices say its procedure has one offers deadline (open or basic), none otherwise."""
+    kinds = {
+        ted_xml_open((store / d["data_path"]).read_text(encoding="utf-8")) for d in documents if d.get("data_path")
+    }
+    kinds |= {
+        bzp_html_open((store / d["path"]).read_text(encoding="utf-8"))
+        for d in documents
+        if notice(d) and (d.get("path") or "").endswith(".html") and "/notices/" in f"/{d['path']}"
+    }
     return True in kinds and False not in kinds
 
 
@@ -130,11 +136,11 @@ def opened_on(documents, deadline):
 
 def first_round_deadline(documents, final):
     """
-    Return the deadline of an open procedure whose opening report precedes the final deadline, or None.
+    Return the deadline of an open or basic procedure whose opening report precedes the final deadline, or None.
 
-    An open procedure has one offers deadline, set by its notice and their changes. A platform's later deadline is for
-    additional offers from tied bidders (art. 248) or a repeated step, so the deadline is the latest notice deadline on
-    or before the first opening report.
+    Such a procedure has one offers deadline, set by its notice and their changes. A platform's later deadline is for
+    additional offers from tied bidders (art. 248), final offers after negotiations (art. 275 pkt 2 and 3) or a
+    repeated step, so the deadline is the latest notice deadline on or before the first opening report.
     """
     reports = [
         published

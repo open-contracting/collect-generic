@@ -381,6 +381,13 @@ def bzp_deadline(text):
     return parse_datetime(match.group(1)) if match else None
 
 
+def bzp_html_open(html):
+    """Return whether a BZP contract notice's procedure has one offers deadline (basic or open), or None."""
+    if match := re.search(r"Zamówienie udzielane jest w trybie (\w+ \w+)", html_text(html)):
+        return match.group(1).startswith(("podstawowym", "przetargu nieograniczonego"))
+    return None
+
+
 def _parse_announcement_html(html):
     """
     Parse a Polish BZP announcement (mo-board GetNoticeHtmlBody) into a structured dict.
