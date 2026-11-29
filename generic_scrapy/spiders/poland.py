@@ -260,6 +260,51 @@ def first_notice_deadline(documents, notice_ids):
     return min(parse_datetime(d["bid_deadline"]) for d in contract if (d.get("published_at") or "")[:10] == min(days))
 
 
+# A date in a file's name that gives its publication ("z dnia 03.03.2026", "(12.12.2025 r.)"), not a new deadline.
+NAME_PUBLICATION_DATE_RE = re.compile(r"(?:z dnia|\()\s*(\d{2})\.(\d{2})\.(20\d{2})(?:\s*r\.)?")
+MODIFIED_RE = re.compile(r"po zmian|po modyfikac", re.IGNORECASE)
+# Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
+EARLY_DAYS = 3
+
+
+def date_discrepancies(row):
+    """Return the row's dates that disagree, for a person to review: ``[{"check", "detail"}]``."""
+    out = []
+
+    def add(check, detail):
+        out.append({"check": check, "detail": detail})
+
+    original, final = parse_datetime(row.get("bid_deadline_original")), parse_datetime(row.get("bid_deadline_final"))
+    if original and final and final < original:
+        add("final deadline before the original", f"{final.isoformat()} < {original.isoformat()}")
+    for d in row["documents"]:
+        if final and (deadline := parse_datetime(d.get("bid_deadline"))) and deadline.date() > final.date():
+            add("a notice's deadline after the final deadline", f"{d['title']}: {deadline.isoformat()}")
+    firsts = [
+        d["published_at"][:10]
+        for d in row["documents"]
+        if d.get("notice") and d.get("role") == "notice" and d.get("published_at")
+    ]
+    first = dt.date.fromisoformat(min(firsts)) if firsts else None
+    for d in row["documents"]:
+        if d.get("notice") or not (published := parse_datetime(d.get("published_at"))):
+            continue
+        day = published.date()
+        if first and (first - day).days > EARLY_DAYS:
+            add("a file dated before the first notice", f"{d['title']}: {day} < {first}")
+        if match := NAME_PUBLICATION_DATE_RE.search(d["title"]):
+            try:
+                named = dt.date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
+            except ValueError:
+                named = None
+            # A name can give an earlier date (a question's, or the document it answers), but not a later one.
+            if named and (named - day).days > EARLY_DAYS:
+                add("a file dated before the date in its name", f"{d['title']}: {day}")
+        if first and day == first and MODIFIED_RE.search(d["title"]):
+            add("a modified version dated the first notice's day", d["title"])
+    return out
+
+
 def files(documents):
     """Return the documents that are files (saved, failed or skipped), leaving out notices."""
     return [d for d in documents if (d.get("file_name") or d.get("error") or "skipped" in d) and not notice(d)]
@@ -742,6 +787,7 @@ class Poland(
             ],
             "skipped": [{key: c[key] for key in ("control_id", "group")} for c in self.skipped],
             "manual_comparison": comparisons,
+            "date_discrepancies": {row["control_id"]: found for row in manifest if (found := date_discrepancies(row))},
             # Files that a crawl with downloads=false didn't download, for a later crawl.
             "pending_downloads": {
                 row["control_id"]: n
