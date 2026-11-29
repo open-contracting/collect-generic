@@ -59,7 +59,13 @@ class EB2BMixin:
             subdirectory = f"eb2b-{procedure_id}"
             write_bytes(directory / subdirectory / "procedure.html", response.body)
             result["urls"].append(procedure_url)
-            end = auction.get("stage_offers_end_date") or auction.get("offers_attachments_deadline_date") or ""
+            # An archived procedure can give only its end date, which is the offers deadline.
+            end = (
+                auction.get("stage_offers_end_date")
+                or auction.get("offers_attachments_deadline_date")
+                or auction.get("end_date")
+                or ""
+            )
             if deadline := parse_datetime(end[:16] or None):
                 result["deadline"] = max(filter(None, [result["deadline"], deadline]))
             if not auction.get("attachments_public_access"):

@@ -51,6 +51,8 @@ JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
 # Documents published after the bid deadline, or on its day for the opening.
 POST_DEADLINE_RE = re.compile(r"wyb[oó]r|wynik|udzieleni|uniewa|cofni|\(can-|\(veat|wgl[aą]d|udost[eę]pnieni\w* ofert")
 OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|złożonych ofert|art\.? ?222")
+TED_NUMBER_RE = re.compile(r"^TED (\d+)-\d{4}")
+OJS_COPY_RE = re.compile(r"OJS\d{3}-0*(\d+)")
 # Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
 MINOR_ROLES = {"annex", "other"}
 RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
@@ -754,7 +756,16 @@ class Poland(
                 parse_datetime(d["bid_deadline"]) for d in row["documents"] if notice(d) and d.get("bid_deadline")
             ]
             notice_deadline = max(deadlines + stored, default=None) or parse_datetime(row["bid_deadline_original"])
-            if notice_deadline and not any(extends(d, notice_deadline) for d in row["documents"]):
+            # A platform's copy of a stored TED notice ("2024-OJS236-00739509-pl") shows no more than the notice.
+            numbers = {
+                match.group(1) for d in row["documents"] if notice(d) and (match := TED_NUMBER_RE.search(d["title"]))
+            }
+            others = [
+                d
+                for d in row["documents"]
+                if not (match := OJS_COPY_RE.search(d["title"])) or str(int(match.group(1))) not in numbers
+            ]
+            if notice_deadline and not any(extends(d, notice_deadline) for d in others):
                 row["bid_deadline_final"] = notice_deadline.isoformat()
 
         final = parse_datetime(row["bid_deadline_final"])
