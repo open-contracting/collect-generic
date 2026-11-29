@@ -105,7 +105,12 @@ class EZamowieniaMixin:
         return Path(self.settings["FILES_STORE"], self.name, self.crawl_directory, tender_id)
 
     async def resolve_bzp(self, notice):
-        hits = await self.board_search({"NoticeNumber": notice})
+        # Board/Search matches a substring, so a truncated number ("2024/BZP 0036660" in KIO 3511/24) finds others.
+        hits = [
+            hit
+            for hit in await self.board_search({"NoticeNumber": notice}) or []
+            if compact(hit.get("noticeNumber")).split("/")[:2] == compact(notice).split("/")[:2]
+        ]
         if not hits:
             return {"error": f"{notice}: not found in Board/Search"}
         hit = hits[0]
