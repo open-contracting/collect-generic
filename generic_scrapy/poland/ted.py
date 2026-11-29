@@ -57,6 +57,9 @@ TED_FIELDS = [
 ]
 
 
+# A corrigendum's section IV.2.2: "IV.2.2", "IV Termin składania ofert…", "IV 2.2) Termin…", "4 IV 2" (section, label).
+DEADLINE_CHANGE_RE = re.compile(r"\s*(?:IV\.2\.2|(?:4 )?IV\s+(?:2\.2\b|2$|Termin składania))")
+
 # "Termin składania ofert: 21/07/2026 r. godz. 10:00", "02/07/2024 10:00:00 (UTC+2)".
 DESCRIBED_DEADLINE_RE = re.compile(
     r"Termin składania ofert:?\s*(\d{2})[./](\d{2})[./](\d{4})\D{0,12}?(\d{1,2})[:.](\d{2})", re.IGNORECASE
@@ -382,7 +385,9 @@ def ted_xml_deadline(xml):
         date, time = form.xpath("string(DATE_RECEIPT_TENDERS)").get(), form.xpath("string(TIME_RECEIPT_TENDERS)").get()
         if date:
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
-    for change in selector.xpath("//CHANGE[starts-with(normalize-space(WHERE/SECTION), 'IV.2.2')]"):
+    for change in selector.xpath("//CHANGE"):
+        if not DEADLINE_CHANGE_RE.match(" ".join(change.xpath("WHERE/SECTION/text() | WHERE/LABEL/text()").getall())):
+            continue
         date, time = change.xpath("string(NEW_VALUE/DATE)").get(), change.xpath("string(NEW_VALUE/TIME)").get()
         if date:
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
