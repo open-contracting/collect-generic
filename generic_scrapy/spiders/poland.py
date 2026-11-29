@@ -76,6 +76,11 @@ GROUP_ORDER = {name: i for i, (name, _) in enumerate(PRIORITY_GROUPS)}
 PLATFORMS = {"marketplanet", "logintrade", "eb2b", "smartpzp", "zeto", "josephine"}
 
 
+# "; ", or a space before another notice number ("107357-2024 234846-2024", "2022/BZP 00524843 2022/BZP 00484450"),
+# not the space inside one ("2022/BZP 00524843", "2023/S 163-514701").
+NOTICE_SEPARATOR_RE = re.compile(r";\s*|(?<!/S)\s+(?=\d+-\d{4}\b|\d{4}/(?:S|BZP)\b)")
+
+
 def first_appeal_at(documents):
     """Return when the first appeal document was published, after which documents can reveal the appeal's grounds."""
     dates = [date for d in documents if d.get("role") == "appeal" and (date := parse_datetime(d.get("published_at")))]
@@ -554,7 +559,7 @@ class Poland(
                 continue
             if self.controls and row["control_id"] not in self.controls:
                 continue
-            notices = [notice for notice in row["notice_ids"].split("; ") if notice]
+            notices = [notice for notice in NOTICE_SEPARATOR_RE.split(row["notice_ids"].strip()) if notice]
             control = {
                 "control_id": row["control_id"],
                 "group": group,
