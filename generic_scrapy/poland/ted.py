@@ -288,13 +288,18 @@ class TEDMixin:
             if document["path"] or document.get("after_deadline"):
                 continue
             document["file_name"] = f"{number}.pdf"
+            path = Path("ted", document["file_name"])
+            # TED renders the PDF on each download (its creation time, its current template), so keep the first.
+            if (directory / path).exists():
+                document["path"] = str(Path(directory.name, path))
+                document["text_layer"] = text_layer((directory / path).read_bytes())
+                continue
             response = await self.fetch(self.TED_PDF_URL.format(n=number), cache=True)
             if response.status != HTTPStatus.OK:
                 document["error"] = f"HTTP {response.status}"
             elif not response.body.startswith(b"%PDF"):
                 document["error"] = HTML_PAGE_ERROR
             else:
-                path = Path("ted", document["file_name"])
                 write_bytes(directory / path, response.body)
                 document["path"] = str(Path(directory.name, path))
                 document["text_layer"] = text_layer(response.body)
