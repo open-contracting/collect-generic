@@ -623,7 +623,7 @@ class Poland(
             tender_ids = TENDER_ID_RE.findall(control["procedure_url"])[:1]
         ted_notices = {n["publication-number"]: n for r in resolutions for n in r.get("ted_notices", [])}
         deadlines = sorted(filter(None, (r.get("deadline") for r in resolutions)))
-        originals = sorted(filter(None, (r.get("original_deadline") or r.get("deadline") for r in resolutions)))
+        originals = sorted(filter(None, (r.get("original_deadline", r.get("deadline")) for r in resolutions)))
         row["bid_deadline_original"] = originals[0].isoformat() if originals else None
 
         for tender_id in tender_ids:

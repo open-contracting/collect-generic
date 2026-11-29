@@ -132,8 +132,9 @@ class EZamowieniaMixin:
             items = [item for section in sections for item in section["items"]]
         # The notice's own term ("8.1.) Termin składania ofert", or "wniosków" for requests to participate).
         original = next((i["value"] for i in items if (i["label"] or "").startswith("Termin składania")), None)
-        if original and (match := re.match(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?", original)):
-            result["original_deadline"] = parse_datetime(match.group(0))
+        # Without it, the notice's original is unknown: Board/Search's term is the current one.
+        match = original and re.match(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?", original)
+        result["original_deadline"] = parse_datetime(match.group(0)) if match else None
         if hit.get("tenderId"):
             tender = await self.get_json(self.TENDER_URL.format(id=hit["tenderId"]))
             if isinstance(tender, dict) and tender.get("isProceedingOnPlatform"):
