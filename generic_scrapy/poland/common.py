@@ -155,7 +155,7 @@ def node_text(selector):
 
 def role(*names):
     """Return the document's role (swz, opz, ppu, annex, swz_change, qa, appeal, notice, notice_change or other)."""
-    text = " ".join(normalize_space(name).lower().replace("_", " ") for name in names if name)
+    text = " ".join(normalize_space(name).lower().replace("_", " ").replace("-", " ") for name in names if name)
     text = unicodedata.normalize("NFC", text).translate(FOLD)
     return next((name for name, pattern in ROLES if pattern.search(text)), "other")
 
