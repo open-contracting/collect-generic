@@ -290,14 +290,15 @@ def merge(row, previous):
                 document["download_pending"] = True
             documents.append(document)
     # Documents that the platform no longer lists, unless the crawl stored their file again. Notices are found again on
-    # every crawl, so one that the crawl didn't find isn't the procedure's.
+    # every crawl, so one that the crawl didn't find isn't the procedure's, unless the control has no notice number.
     paths = {d["path"] for d in documents if d.get("path")}
     documents.extend(
         d
         for d in {id(d): d for remaining in old.values() for d in remaining}.values()
-        if id(d) not in used and d["path"] not in paths and not notice(d)
+        if id(d) not in used and d["path"] not in paths and (not notice(d) or not row["notice_ids"])
     )
-
+    if not row["notice_ids"] and not row["bid_deadline_original"]:
+        row["bid_deadline_original"] = previous.get("bid_deadline_original")
     return finish({**row, "documents": documents})
 
 
