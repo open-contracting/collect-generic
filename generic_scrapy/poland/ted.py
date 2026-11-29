@@ -73,7 +73,17 @@ DESCRIBED_DEADLINE_RE = re.compile(
 
 
 class TEDMixin:
-    """Resolve notices with the TED Search API and notice XML, for the Poland spider."""
+    """
+    Resolve notices with the TED Search API and notice XML, for the Poland spider.
+
+    The documents URL is BT-15, else the restricted-documents or submission URL; a pre-eForms notice has it only in its
+    XML (``URL_DOCUMENT``). An eForms notice's procedure's other notices share its ``procedure-identifier`` and its
+    reference number or title, as some buyers reuse an identifier. A pre-eForms notice's corrigenda are found by a
+    full-text search for its OJ S number, keeping those whose XML corrects it, and by BT-758 for eForms change notices.
+    The reference number is the latest contract notice's: its title's "numer postępowania" (procedure number), else
+    ``REFERENCE_NUMBER``. If ``ted.europa.eu`` answers the XML with an AWS WAF challenge (HTTP 202), it's read from
+    TED's daily package.
+    """
 
     TED_SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search"
     TED_XML_URL = "https://ted.europa.eu/en/notice/{n}/xml"

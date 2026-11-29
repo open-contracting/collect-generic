@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import json
 import re
@@ -61,7 +61,16 @@ MARKETPLANET_DECIMAL_HOSTS = ("platformazakupowa.plk-sa.pl",)
 
 
 class MarketplanetMixin:
-    """Collect procedures' files from Marketplanet platforms, for the Poland spider."""
+    """
+    Collect procedures' files from Marketplanet platforms, for the Poland spider.
+
+    From the home page, the procedure is found by searching its notice lists (current, during and expired) for the
+    reference number ("Numer referencyjny", or TED's ``internal-identifier-proc``), else for the notice's title,
+    accepting only one procedure that started within 14 days of the notice. A question's text is only on its details
+    page. A page view that fails, including PKP PLK's error page served with HTTP 200, is retried twice. A file's link
+    expires a while after the page view, so files that come back as an HTML page are retried after re-reading the
+    pages, and downloads aren't cached.
+    """
 
     async def collect_marketplanet(self, url, references, directory, notice=None):
         """Find the procedure on Marketplanet and download its files. Return its URLs, deadline and files."""

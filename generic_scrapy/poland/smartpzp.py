@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import io
 import re
@@ -41,7 +41,15 @@ SMARTPZP_BATCH = 20
 
 
 class SmartPZPMixin:
-    """Collect procedures' files from SmartPZP, for the Poland spider."""
+    """
+    Collect procedures' files from SmartPZP, for the Poland spider.
+
+    The pages are JSF (JavaServer Faces) views, so each control has its own session. From the buyer's page, the
+    procedure is found by searching its procedures, finished or not, for the reference number, and opening it from the
+    results. The documents table is listed page by page, and its files are downloaded in archives of up to 20 files
+    with distinct names, else one at a time, as some buyers' archives fail. A question's text renders only when its
+    row is selected.
+    """
 
     async def collect_smartpzp(self, url, references, directory):
         """Find the procedure on SmartPZP and download its files. Return its URLs, deadline and files."""

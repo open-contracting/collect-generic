@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-27"
+__generated_at__ = "2026-11-29"
 
 import datetime as dt
 import hashlib
@@ -71,7 +71,13 @@ def sharepoint_path(path):
 
 
 class LinksMixin:
-    """Collect the files that e-Zamówienia documents link to, on file-sharing services or other sites."""
+    """
+    Collect the files that e-Zamówienia documents link to, on file-sharing services or other sites.
+
+    A Google Drive folder is listed by ``embeddedfolderview``; a SharePoint or OneDrive folder, by the REST API, with
+    the guest cookie that opening the link sets; an ownCloud or Nextcloud share is downloaded from
+    ``/s/<token>/download``. A direct link's response is kept unless it's a web page.
+    """
 
     async def collect_link(self, entry, directory, prefix):
         """

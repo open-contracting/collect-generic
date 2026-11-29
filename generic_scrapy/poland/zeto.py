@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-24"
+__generated_at__ = "2026-11-29"
 
 import base64
 import json
@@ -36,7 +36,15 @@ def zeto_datetime(value):
 
 
 class ZetoMixin:
-    """Collect procedures' files from buyers' ZETO PZP platforms, for the Poland spider."""
+    """
+    Collect procedures' files from buyers' ZETO PZP platforms, for the Poland spider.
+
+    The pages are a JavaScript app over a JSON API, which serves public procedures without a login. From the home page,
+    the procedure is found by searching the procedures' names for the notice's title, accepting those whose number is
+    the reference number. The procedure is ``/api/Offers/<uuid>/Offers``, which lists each attachment's SHA-256 (in
+    base64); an attachment, ``/api/Offers/<uuid>/Attachments/<attachmentUuid>``; the questions,
+    ``/api/Offers/<uuid>/Units/<unitUuid>/Questions``.
+    """
 
     async def collect_zeto(self, url, references, directory, notice=None):
         """Find the procedure on ZETO PZP and download its files. Return its URLs, deadline and files."""

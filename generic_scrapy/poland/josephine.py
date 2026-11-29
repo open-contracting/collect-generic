@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-24"
+__generated_at__ = "2026-11-29"
 
 import re
 from http import HTTPStatus
@@ -33,7 +33,12 @@ def josephine_datetime(text):
 
 
 class JosephineMixin:
-    """Collect procedures' files from JOSEPHINE (PROEBIZ), for the Poland spider."""
+    """
+    Collect procedures' files from JOSEPHINE (PROEBIZ), for the Poland spider.
+
+    From the buyer's profile, the procedure is found by filtering its tenders on the reference number. Each file in the
+    tender page's documents tables is downloaded from ``/pl/tender/<id>/summary/download/<file id>``.
+    """
 
     async def collect_josephine(self, url, references, directory, other_urls=()):
         """Find the procedure on JOSEPHINE and download its files. Return its URLs, deadline and files."""

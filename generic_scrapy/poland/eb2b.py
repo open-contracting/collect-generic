@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-21"
+__generated_at__ = "2026-11-29"
 
 import json
 import re
@@ -22,7 +22,13 @@ EB2B_PARAMS_PREFIX = 'App.initController("AuctionPreviewOpen", '
 
 
 class EB2BMixin:
-    """Collect procedures' files from buyers' eB2B platforms, for the Poland spider."""
+    """
+    Collect procedures' files from buyers' eB2B platforms, for the Poland spider.
+
+    From the buyer's page, the procedure is found by filtering its public procedures (``/auction/auction/list``) on the
+    reference number. The attachments are listed by ``/auction/auction/list-attachment``, with each file's SHA-256.
+    Pages are requested in Polish, as some procedures' English pages are an error page.
+    """
 
     async def collect_eb2b(self, url, references, directory):
         """Find the procedure on eB2B and download its files. Return its URLs, deadline and files."""

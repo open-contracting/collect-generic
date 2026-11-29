@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-28"
+__generated_at__ = "2026-11-29"
 
 import datetime as dt
 import json
@@ -42,7 +42,18 @@ TENDER_INITIATION_DAYS = 90
 
 
 class EZamowieniaMixin:
-    """Collect tenders and BZP notices from e-Zamówienia's APIs, for the Poland spider."""
+    """
+    Collect tenders and BZP notices from e-Zamówienia's APIs, for the Poland spider.
+
+    A tender is ``Search/GetTender``; its documents, ``Search/GetTenderDocuments`` (every version, including deleted
+    ones), downloaded from ``Tender/DownloadDocument/{tenderId}/{documentId}``; its notices, its organization's notices
+    in ``Board/Search`` that have its ``tenderId``, each body from ``Board/GetNoticeHtmlBody``. The default mode walks
+    ``Search/SearchTenders``, which indexes only tenders in state ``Initiated``; the date mode walks contract notices
+    in ``Board/Search`` by publication date (at most 10 results a page; about 100 requests a day of notices). A BZP
+    notice resolves with ``Board/Search?NoticeNumber=…``; for a procedure not run on e-Zamówienia
+    (``isProceedingOnPlatform: false``), the documents URL is the notice's "Adres strony internetowej prowadzonego
+    postępowania" (the procedure's web address).
+    """
 
     SEARCH_URL = (
         "https://ezamowienia.gov.pl/mp-readmodels/api/Search/SearchTenders"
