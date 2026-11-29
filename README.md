@@ -116,7 +116,7 @@ When the crawl closes, its rows are merged into `manifest.json`, under a lock on
 
 ##### Manifest fields
 
-The fields are grouped by who uses them: oecd-poland's scripts read the first group of each list; the spider and the commands use the second, to match files across crawls, re-check them and merge rows; the third records how a row was collected, for people. Some fields are caches, recomputed at each merge: from the documents (`status`, `key_unavailable`, `files_skipped`, `first_appeal_at`, `after_deadline`), or from the file (`sha256`, `file_size`, `members`, `text_layer`).
+The fields are grouped by who uses them: oecd-poland's scripts read the first group of each list; the spider and the commands use the second, to match files across crawls, re-check them and merge rows; the third records how a row was collected, for people. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
 
 Each row has:
 
@@ -125,7 +125,7 @@ Each row has:
   - `bid_deadline_original`: the deadline in the procedure's first contract notice, of the kind the control cites (TED or BZP).
   - `bid_deadline_final`: the deadline in effect at the end (see the merge, above).
   - `contract_type`: `works`, `supplies` or `services`, from the notice.
-  - `status`: `complete` if every key file published before the bid deadline is saved, `partial` if some are, and `not_found` if none is. Every file other than notices is key, unless it's design documentation or a bill of quantities that wasn't downloaded (`skipped`), or a version that the buyer deleted or replaced (`superseded`). A row with `documents_restricted` is `partial` only if no file published before the deadline is stored.
+  - `status` (cached): `complete` if every key file published before the bid deadline is saved, `partial` if some are, and `not_found` if none is. Every file other than notices is key, unless it's design documentation or a bill of quantities that wasn't downloaded (`skipped`), or a version that the buyer deleted or replaced (`superseded`). A row with `documents_restricted` is `partial` only if no file published before the deadline is stored.
   - `reason`: why a row isn't `complete`.
   - `documents`: the procedure's files and notices, below.
 - For collection:
@@ -133,12 +133,12 @@ Each row has:
   - `source`: `ezamowienia`, `platform:<host>` or `unresolved`.
   - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#hand-collection)).
   - `documents_restricted`: a TED notice gives only a restricted documents URL, so the documents may need access, like an account or a request. Many buyers give a public platform as that URL, whose public page may not list the documents.
-  - `key_unavailable`: the `role` and `title` of each key file without a file.
+  - `key_unavailable` (cached): the `role` and `title` of each key file without a file.
 - For people:
   - `crawl`: the crawl directory's name, if crawled (a manual row from an e-Zamówienia crawl keeps it).
-  - `tender_ids`: e-Zamówienia's tender ID, which is also in its `procedure_url`.
-  - `files_skipped`: the skipped files, counted by category.
-  - `first_appeal_at`: when the first `appeal` document was published. It isn't a cutoff for model input: in a two-stage procedure, the first appeal can precede the SWZ's.
+  - `tender_ids` (derivable): e-Zamówienia's tender ID, which is also in its `procedure_url`.
+  - `files_skipped` (cached): the skipped files, counted by category.
+  - `first_appeal_at` (cached): when the first `appeal` document was published. It isn't a cutoff for model input: in a two-stage procedure, the first appeal can precede the SWZ's.
   - `notes_path` and `page_text_path`: a manual row's notes and page text (see [Hand collection](#hand-collection)).
 
 Each document has:
@@ -147,28 +147,28 @@ Each document has:
   - `path`: relative to the output directory, or null if there's no file.
   - `title` and `published_at`.
   - `role`: `swz`, the terms of reference; `opz`, the description of what's procured; `ppu`, the draft contract terms, *projektowane postanowienia umowy*; `annex`; `swz_change`; `qa`, questions and answers; `appeal`, `notice`, `notice_change` or `other`, from its name. `appeal` covers appeals, calls to join them, the buyer's answers and the rulings of KIO, the National Appeal Chamber, *Krajowa Izba Odwoławcza*.
-  - `after_deadline`: published after the bid deadline (see the merge, above).
+  - `after_deadline` (cached): published after the bid deadline (see the merge, above).
   - `superseded`: deleted or replaced by the buyer.
   - `state`: the platform's state or heading for the file, like e-Zamówienia's `DeletedAutomatically` or Marketplanet's files table heading.
   - `notice`: a notice's copy, from TED, BZP or e-Zamówienia. A platform file named as a notice has the role `notice` or `notice_change`, without `notice`.
   - `bid_deadline`: a notice's own bid deadline, as later notices can change it: a TED notice's, from the TED Search API; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1, else null.
   - `size`: bytes, from a platform's files table.
   - `skipped`: `design_documentation` or `bill_of_quantities`, for a large file recorded but not downloaded.
-  - `members`: for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by `common.zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.
-  - `sha256`: of the saved file.
+  - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by `common.zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.
+  - `sha256` (cached): of the saved file.
 - For collection:
   - `url`, `file_name` and `document_id` (e-Zamówienia's): to match the file across crawls.
   - `error`: why there's no file. A link to another site that fails or leads to a web page counts as a missing file.
   - `download_pending`: not downloaded by a crawl with `-a downloads=false`.
   - `remote_changed`: for a file that changed on the platform since an earlier crawl, the earlier version's `previous_path` and `previous_sha256`.
-  - `file_size`: of the saved file.
-  - `data_path`: a TED notice's XML, its data in full (eForms, or TED's earlier schema), beside its PDF.
+  - `file_size` (cached): of the saved file.
+  - `data_path` (derivable): a TED notice's XML, its data in full (eForms, or TED's earlier schema): its PDF's `path`, with `.xml` for `.pdf`.
   - `dispatched_on`: the day a TED notice was sent to TED, which publishes it days later (for `date_discrepancies`).
   - `contents`: for a skipped ZIP file, each member's name and size.
   - `repacked`: for an archive repacked without drawings and design documentation, to save space: `at`, the `original_parts`' `path`, `size` and `sha256`, and the `removed` members' `name`, `size` and `crc`.
   - `repacked_into`: for another part of a repacked split set, whose file was deleted, the new archive's path.
 - For people:
-  - `text_layer`: for a saved PDF, `text`, `low` or `no_text`, from its characters per page. `no_text` can be a scan, drawings or blanks.
+  - `text_layer` (cached): for a saved PDF, `text`, `low` or `no_text`, from its characters per page. `no_text` can be a scan, drawings or blanks.
   - `modified_at`: for a file in a shared folder, from the folder's listing, as shared files can change after the link is published.
   - `delete_reason`: e-Zamówienia's reason for deleting a file.
 
