@@ -888,6 +888,8 @@ class Poland(
             previous = rows.get(row["control_id"])
             if self.groups is None and previous:
                 row["group"] = previous["group"]
+            if row["kind"] is None and previous:
+                row["kind"] = previous.get("kind")
             # A manual row is kept. The comparison lets a person decide whether to adopt the crawled row instead.
             if previous and previous.get("collection") == "manual" and stored(row):
                 comparisons.append(compare(row, previous))
