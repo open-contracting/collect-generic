@@ -563,7 +563,6 @@ class PolandIngest(ScrapyCommand):
         return {
             "control_id": control_id,
             "group": next((name for name, test in PRIORITY_GROUPS if test(request)), None),
-            "kind": request.get("kind"),
             "notice_ids": [n for n in NOTICE_SEPARATOR_RE.split((request.get("notice_ids") or "").strip()) if n],
             "source": "unresolved",
             "procedure_url": None,

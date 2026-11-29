@@ -111,8 +111,8 @@ class PolandAdopt(ScrapyCommand):
                 manual, crawl = by_id.get(control_id), crawled.get(control_id)
                 if manual is None or crawl is None:
                     raise SystemExit(f"{control_id}: not in the store's manifest, or not in the runs")
-                # A crawl without the CSV's split and kind columns leaves them to the merge, which keeps the row's.
-                crawl = {**crawl, "group": crawl["group"] or manual["group"], "kind": crawl["kind"] or manual["kind"]}
+                # A crawl without the CSV's split columns leaves the group to the merge, which keeps the row's.
+                crawl = {**crawl, "group": crawl["group"] or manual["group"]}
                 if manual.get("collection") != "manual" or crawl["group"] != manual["group"]:
                     raise SystemExit(f"{control_id}: not a manual row, or the crawl's group differs")
                 hand, found = stored_files(manual), stored_files(crawl)

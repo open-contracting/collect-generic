@@ -660,7 +660,6 @@ class Poland(
             control = {
                 "control_id": row["control_id"],
                 "group": group,
-                "kind": row.get("kind"),
                 "notices": notices,
                 "buyer": row.get("buyer"),
                 "procedure_url": row.get("procedure_url"),
@@ -699,7 +698,6 @@ class Poland(
         row = {
             "control_id": control["control_id"],
             "group": control["group"],
-            "kind": control["kind"],
             "notice_ids": control["notices"],
             "source": "unresolved",
             "procedure_url": None,
@@ -888,8 +886,6 @@ class Poland(
             previous = rows.get(row["control_id"])
             if self.groups is None and previous:
                 row["group"] = previous["group"]
-            if row["kind"] is None and previous:
-                row["kind"] = previous.get("kind")
             # A manual row is kept. The comparison lets a person decide whether to adopt the crawled row instead.
             if previous and previous.get("collection") == "manual" and stored(row):
                 comparisons.append(compare(row, previous))
