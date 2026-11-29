@@ -722,7 +722,7 @@ class Poland(
             platform = await self.collect_marketplanet(urls[0], references, directory, resolution)
         elif not tender_ids and urls and "logintrade" in self.platforms and host(urls[0]).endswith("logintrade.net"):
             other_urls = [u for r in resolutions for u in r.get("other_urls", [])]
-            platform = await self.collect_logintrade(urls[0], references, directory, other_urls)
+            platform = await self.collect_logintrade(urls[0], references, directory, other_urls, deadlines)
         elif not tender_ids and urls and "eb2b" in self.platforms and host(urls[0]).endswith(EB2B_HOSTS):
             platform = await self.collect_eb2b(urls[0], references, directory)
         elif not tender_ids and urls and "smartpzp" in self.platforms and host(urls[0]) == SMARTPZP_SLOT:

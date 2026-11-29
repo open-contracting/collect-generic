@@ -29,7 +29,7 @@ LOGINTRADE_DATETIME_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4}) - (\d{2}:\d{2})"
 class LogintradeMixin:
     """Collect procedures' files from buyers' Logintrade platforms, for the Poland spider."""
 
-    async def collect_logintrade(self, url, references, directory, other_urls=()):
+    async def collect_logintrade(self, url, references, directory, other_urls=(), deadlines=()):
         """Find the procedure on Logintrade and download its files. Return its URLs, deadline and files."""
         origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
         if LOGINTRADE_PROCEDURE_RE.search(url):
@@ -67,6 +67,16 @@ class LogintradeMixin:
             procedure_urls = list(dict.fromkeys(procedure_urls))
             if not procedure_urls:
                 return {"error": f"no procedure {' or '.join(references)} on the platform"}
+            # A buyer can reuse a case number (KU_127_25: AL.0140.06.2025 for trams in 2025, uniforms in 2026), so keep
+            # the procedures with a notice's deadline, if any.
+            if len(procedure_urls) > 1 and deadlines:
+                days = {deadline.date() for deadline in deadlines}
+                matching = []
+                for procedure_url in procedure_urls:
+                    deadline = logintrade_deadline(await self.fetch(procedure_url))
+                    if deadline and deadline.date() in days:
+                        matching.append(procedure_url)
+                procedure_urls = matching or procedure_urls
 
         result = {"urls": [], "documents": [], "deadline": None}
         files = []
@@ -79,13 +89,8 @@ class LogintradeMixin:
             subdirectory = f"logintrade-{match.group(1)}"
             write_bytes(directory / subdirectory / "procedure.html", response.body)
             result["urls"].append(response.url)
-            # Scrapy is served the English page.
-            deadline = response.xpath(
-                "//h4[normalize-space() = 'Termin składania' or normalize-space() = 'Deadline for making offers']"
-                "/following-sibling::div[1]"
-            )
-            if match := MARKETPLANET_DATETIME_RE.match(node_text(deadline)):
-                result["deadline"] = max(filter(None, [result["deadline"], parse_datetime(match.group(0))]))
+            if deadline := logintrade_deadline(response):
+                result["deadline"] = max(filter(None, [result["deadline"], deadline]))
 
             # The page can list an attachment twice (e.g. under the notice and in the document list).
             hrefs = set()
@@ -120,3 +125,14 @@ class LogintradeMixin:
                 result["documents"].append(entry)
         await self.download_files(directory, files)
         return result
+
+
+def logintrade_deadline(response):
+    """Return the offers deadline on a Logintrade procedure page, or None."""
+    # Scrapy is served the English page.
+    deadline = response.xpath(
+        "//h4[normalize-space() = 'Termin składania' or normalize-space() = 'Deadline for making offers']"
+        "/following-sibling::div[1]"
+    )
+    match = MARKETPLANET_DATETIME_RE.match(node_text(deadline)) if response.status == HTTPStatus.OK else None
+    return parse_datetime(match.group(0)) if match else None
