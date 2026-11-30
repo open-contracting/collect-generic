@@ -119,7 +119,7 @@ When the crawl closes, its rows are merged into `manifest.json`, under a lock on
 
 ##### Manifest fields
 
-The fields are grouped by who uses them: oecd-poland's scripts read the first group of each list; the spider and the commands use the second, to match files across crawls, re-check them and merge rows; the third records how a row was collected, for people. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
+The fields are grouped by who uses them: the store's readers use the first group of each list; the spider and the commands use the second, to match files across crawls, re-check them and merge rows; the third records how a row was collected, for people. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
 
 Each row has:
 
@@ -179,7 +179,7 @@ Each document has:
 
 The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#checking-procedures).
 
-For oecd-poland's labelled controls and KIO cases, collect every file, with `-a skip_large=false`: which files reach the model is decided when its corpus is built, not here. A file the spider can't collect goes to hand collection (oecd-poland's `labels/hand_collection.csv`), except PKP PLK's files over 200 MB.
+For labelled controls and KIO cases, collect every file, with `-a skip_large=false`: the store's readers decide which files to use. A file the spider can't collect goes to hand collection (oecd-poland's `labels/hand_collection.csv`), except PKP PLK's files over 200 MB.
 
 Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`. API responses aren't cached, so re-runs see new documents.
 
@@ -251,7 +251,7 @@ scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/20261127184
 
 Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
 
-Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`), and note which cases changed, so that oecd-poland's corpus rebuilds them.
+Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`).
 
 ##### Ceding to a crawl
 
@@ -275,7 +275,7 @@ scrapy polandcheck procedures poland_kio_tender_documents KIO_1979_25
 
 For each row (or each given control), the command takes the reference numbers in its notices: a TED notice's internal identifier (BT-22, or `REFERENCE_NUMBER` before eForms), a BZP notice's *Numer referencyjny*, or else one in a notice copy's text. A lot's identifier is used only if the notice has no other, as it's often just *Część 1* (part 1). It then searches the text of the row's files published before the deadline, the SWZ first, up to 40 files of up to 100 MB each, converted by [nutcracker](https://github.com/open-contracting/nutcracker), with OCR if the text layer doesn't match (`--no-ocr` to skip it). A platform's copy of the notice counts as a match: the procedure published that notice, even with a mistyped reference.
 
-The results are in the store's `procedure_check.json` (copied beside the manifest's copy), by control: `result` (`found`, `missing`, `no_reference` or `no_files`), `references`, the notices' `titles`, and for a match, the `file`, its `role` and whether it took `ocr`. A row is checked again only if its references or files changed, or with `--force`. Review the `missing` rows: a buyer can leave the reference out of every file, so compare the titles and dates too. nutcracker's caches go in `_nutcracker` beside the store (`--cache` to change it), as they hold every converted file's text. They're separate from oecd-poland's corpus build, which OCRs every page without a text layer: this command OCRs a file only if the text layer doesn't match, and stops at the first match (13 files for both stores on 2026-11-29), so little is OCR'd twice. nutcracker keys OCR by the file's content and the OCR tools' versions, so `--cache` could point at a store shared with oecd-poland if that changes. OCR needs Tesseract with the Polish model, and archives other than ZIP need 7-Zip (see nutcracker's documentation).
+The results are in the store's `procedure_check.json` (copied beside the manifest's copy), by control: `result` (`found`, `missing`, `no_reference` or `no_files`), `references`, the notices' `titles`, and for a match, the `file`, its `role` and whether it took `ocr`. A row is checked again only if its references or files changed, or with `--force`. Review the `missing` rows: a buyer can leave the reference out of every file, so compare the titles and dates too. nutcracker's caches go in `_nutcracker` beside the store (`--cache` to change it), as they hold every converted file's text. OCR needs Tesseract with the Polish model, and archives other than ZIP need 7-Zip (see nutcracker's documentation).
 
 #### Caveats
 
