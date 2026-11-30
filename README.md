@@ -53,7 +53,7 @@ The endpoints are in `generic_scrapy/poland/ezamowienia.py`'s docstring, as are 
 
 Both write under `data/poland/<crawl_directory>/<tenderId>/`, and skip tenders whose `tender.json` is already on disk.
 
-- `-a notice_numbers=<csv>`: collects the tender documents of controls by the Public Procurement Office (UZP, *Urząd Zamówień Publicznych*), for `oecd-poland/labels/data/tender_document_requests.csv`. The CSV needs `control_id` and `notice_ids` (`; `-separated notice numbers from BZP, the Public Procurement Bulletin (*Biuletyn Zamówień Publicznych*), or from TED, the EU's procurement journal (OJ S or eForms), normalised as in `poland_uzp_wyniki_kontroli`). Optional `cn_split`, `art124_split` and `missing_identifier` columns set each control's priority group (`cn_test`, `art124_test`, `dev`, `art124_train`, `cn_aux`, assigned in that order), and `-a priority=cn_test,art124_test` selects groups. An optional `buyer` column names the procedure's buyer. An optional `procedure_url` column gives the procedure's page (on e-Zamówienia or a platform with an adapter), for a notice that links the buyer's page, which the spider can't search, or another procedure, and for a control without a notice number, which is otherwise skipped. In oecd-poland, it's set in `PROCEDURE_URLS` in `build_uzp_labels.py`, which generates the CSV. A control isn't collected if its notices' buyers (or the `buyer`) differ, as when a notice number is taken from a document that cites another procedure; TED notices from buyers outside Poland are ignored. `-a sample=N` takes the first N controls in priority order, and `-a controls=KU_1_24,KU_2_24` selects controls by ID: to re-crawl a few controls, pass the full CSV with `-a controls`, rather than a CSV of those controls, so that their groups come from the current splits. If the CSV has split columns, every row of the manifest takes its group from the CSV after each crawl, as splits change; if it has none, a crawled row keeps its previous group.
+- `-a notice_numbers=<csv>`: collects the tender documents of controls by the Public Procurement Office (UZP, *Urząd Zamówień Publicznych*), listed in a CSV. The CSV needs `control_id` and `notice_ids` (`; `-separated notice numbers from BZP, the Public Procurement Bulletin (*Biuletyn Zamówień Publicznych*), or from TED, the EU's procurement journal (OJ S or eForms), normalised as in `poland_uzp_wyniki_kontroli`). Optional `cn_split`, `art124_split` and `missing_identifier` columns set each control's priority group (`cn_test`, `art124_test`, `dev`, `art124_train`, `cn_aux`, assigned in that order), and `-a priority=cn_test,art124_test` selects groups. An optional `buyer` column names the procedure's buyer. An optional `procedure_url` column gives the procedure's page (on e-Zamówienia or a platform with an adapter), for a notice that links the buyer's page, which the spider can't search, or another procedure, and for a control without a notice number, which is otherwise skipped. A control isn't collected if its notices' buyers (or the `buyer`) differ, as when a notice number is taken from a document that cites another procedure; TED notices from buyers outside Poland are ignored. `-a sample=N` takes the first N controls in priority order, and `-a controls=KU_1_24,KU_2_24` selects controls by ID: to re-crawl a few controls, pass the full CSV with `-a controls`, rather than a CSV of those controls, so that their groups come from the current splits. If the CSV has split columns, every row of the manifest takes its group from the CSV after each crawl, as splits change; if it has none, a crawled row keeps its previous group.
 
 #### Notice resolution
 
@@ -157,7 +157,7 @@ Each document has:
   - `bid_deadline`: a notice's own bid deadline, as later notices can change it: a TED notice's, from the TED Search API; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1, else null.
   - `size`: bytes, from a platform's files table.
   - `skipped`: `design_documentation` or `bill_of_quantities`, for a large file recorded but not downloaded.
-  - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by `common.zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.
+  - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by nutcracker's `zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.
   - `sha256` (cached): of the saved file.
 - For collection:
   - `url`, `file_name` and `document_id` (e-Zamówienia's): to match the file across crawls.
@@ -179,7 +179,7 @@ Each document has:
 
 The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#checking-procedures).
 
-For labelled controls and KIO cases, collect every file, with `-a skip_large=false`: the store's readers decide which files to use. A file the spider can't collect goes to hand collection (oecd-poland's `labels/hand_collection.csv`), except PKP PLK's files over 200 MB.
+For labelled controls and KIO cases, collect every file, with `-a skip_large=false`: the store's readers decide which files to use. A file the spider can't collect goes to hand collection, except PKP PLK's files over 200 MB.
 
 Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`. API responses aren't cached, so re-runs see new documents.
 
@@ -189,14 +189,14 @@ Files that the spider can't collect are collected by hand, and added to the stor
 
 ##### The queue
 
-The tasks are in oecd-poland's `labels/hand_collection.csv` (CRLF line endings), one row per task (a control can have several), with:
+The tasks are in a hand collection CSV, one row per task (a control can have several), with:
 
 - `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
 - `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
 - `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
 - `procedure_url`, `notice_ids`, `bid_deadline` (Polish time) and the case's `authority` and `subject`.
 
-To read the queue in a browser, serve a copy over HTTP, so that you don't read it half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
+To let a browser agent read the queue, serve a copy over HTTP, so that it never reads a half-written file, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
 
 ##### What arrives
 
@@ -238,9 +238,9 @@ It prints the row's folder, its files by role, how many were published after the
 - a file has no date in the notes (for example, a file that the notes don't list by its saved name): give one with `--date 'NAME=YYYY-MM-DD HH:MM'` (NAME is the file's name, or its path in the folder), or allow files without one with `--undated`;
 - the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID: give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
 - the control already has a manual row: a new collection of it replaces that row only with `--replace`;
-- the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers` (oecd-poland's `labels/data/tender_document_requests.csv`), for its group and contract type.
+- the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
 
-A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` (oecd-poland's `labels/data/kio_cn_labels.csv`) and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
+A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
 
 **Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
 
@@ -251,7 +251,7 @@ scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/20261127184
 
 Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
 
-Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`).
+Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV.
 
 ##### Ceding to a crawl
 
@@ -329,7 +329,7 @@ For each file, saves the PDF and its text under `data/poland_uzp_wyniki_kontroli
 - `text_status`: `text`, `ocr` or `empty`.
 - The header fields `authority`, `contract_type`, `subject`, `procedure_type`, `procedure_start`, `notice` (as written), `notice_ids` (normalised), `value` (as written) and `result_date`; the value's figures, `value_figures` (each amount after *Wartość zamówienia*, the contract value, in the header, in PLN and EUR, with its label); `value_pln` and `value_eur`, the controlled procedure's value (the figure labelled as controlled, like *kontrolowane zamówienie*, the controlled contract, or else the first); and `whole_value_pln`, `whole_value_eur` and `whole_value_label`, the first figure labelled as the whole contract or project, like *całkowita wartość zamówienia* (the contract's total value), *część zamówienia o wartości* (part of a contract worth) or *wartość całego projektu* (the whole project's value) (it can be the controlled procedure's value, and a project's value isn't necessarily a contract's); then `outcome` (`breach` or `no_breach`), `breach_statement`, `breached_articles` (like `art. 99 ust. 4`, article 99 paragraph 4) and `law` (`2004` or `2019`).
 
-At the end of the crawl, writes one row per control to `controls.json` and `controls.csv`, with the columns of `oecd-poland/labels/data/uzp_manifest.csv`, plus `value_pln`, `value_eur`, `whole_value_pln`, `whole_value_eur`, `whole_value_label`, `value_figures`, `file_kinds`, `law`, `breached_articles` and `breach_statement`. In the CSV, multiple values are joined with `; `. Header fields come from the control's result files first. `outcome` is `not_controlled` if a file says so, `breach` if any result (one per part, for a control split into parts) finds a breach, and otherwise the first outcome found.
+At the end of the crawl, writes one row per control to `controls.json` and `controls.csv`, with the columns `control_id`, `kind`, `year`, `outcome`, `authority`, `contract_type`, `subject`, `procedure_type`, `procedure_start`, `notice`, `notice_ids`, `value`, `result_date`, `files` and `urls`, plus `value_pln`, `value_eur`, `whole_value_pln`, `whole_value_eur`, `whole_value_label`, `value_figures`, `file_kinds`, `law`, `breached_articles` and `breach_statement`. In the CSV, multiple values are joined with `; `. Header fields come from the control's result files first. `outcome` is `not_controlled` if a file says so, `breach` if any result (one per part, for a control split into parts) finds a breach, and otherwise the first outcome found.
 
 A header table is read from the PDF's text in stream order. If that lists the labels without their values (a table laid out in columns), it's read from the text in reading order, and failing that (with `-a ocr=true`) from the OCR of the first pages at 300 dpi. A header read column by column (all labels, then all values) is matched value by value, in the labels' order. A field whose match starts with another label is left empty.
 
@@ -379,11 +379,11 @@ PyMuPDF is AGPL-3.0 licensed (the only AGPL dep in this stack). Combining this r
 
 ## `polandplatforms` command
 
-Counts the `poland` spider's controls (and KIO cases) by platform, to find platforms that are worth an adapter: the rows collected by hand (`collection: manual`) and crawled (whatever their status) in the stores under `FILES_STORE`, and, with `--tasks`, the controls with open tasks in a hand collection CSV (oecd-poland's `labels/hand_collection.csv`). Each platform shows the spider's adapter for it, if any.
+Counts the `poland` spider's controls (and KIO cases) by platform, to find platforms that are worth an adapter: the rows collected by hand (`collection: manual`) and crawled (whatever their status) in the stores under `FILES_STORE`, and, with `--tasks`, the controls with open tasks in a hand collection CSV. Each platform shows the spider's adapter for it, if any.
 
 ```
 scrapy polandplatforms
-scrapy polandplatforms --tasks ../oecd-poland/labels/hand_collection.csv
+scrapy polandplatforms --tasks hand_collection.csv
 scrapy polandplatforms --stores poland_tender_documents --output platforms.csv
 ```
 
