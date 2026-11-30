@@ -200,12 +200,19 @@ def merge(row, previous):
     """
     Return the crawled row, with the stored documents of the manifest's row that the crawl didn't store.
 
-    Return the manifest's row instead if it was collected manually, or if the crawl stored nothing but it did.
+    Return the manifest's row instead if it was collected manually (with the crawl's notices), or if the crawl stored
+    nothing but it did.
     """
     if previous is None:
         return row
     if previous.get("collection") == "manual":
-        return previous
+        # The notices' deadlines date each change to the bid deadline, which the files collected by hand may not show.
+        found = [d for d in row["documents"] if notice(d)]
+        if not found:
+            return previous
+        keys = {d.get("url") or d["title"] for d in found}
+        kept = [d for d in previous["documents"] if not notice(d) or (d.get("url") or d["title"]) not in keys]
+        return finish({**previous, "documents": kept + found})
     if stored(previous) and not stored(row):
         # A crawl that resolved no notice (e.g. a failed TED search) changes nothing. One that found the notices but
         # stored no file keeps the earlier files, with the notices and deadlines found now.
@@ -873,7 +880,7 @@ class Poland(
             previous = rows.get(row["control_id"])
             if self.groups is None and previous:
                 row["group"] = previous["group"]
-            # A manual row is kept. The comparison lets a person decide whether it cedes to the crawled row.
+            # A manual row keeps its files. The comparison lets a person decide whether it cedes to the crawled row.
             if previous and previous.get("collection") == "manual" and stored(row):
                 comparisons.append(compare(row, previous))
             rows[row["control_id"]] = merge(row, previous)
