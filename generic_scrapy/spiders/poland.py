@@ -24,6 +24,7 @@ from generic_scrapy.poland.common import (
     MAX_FILE_SIZE,
     SKIPPABLE_FILE_SIZE,
     TENDER_ID_RE,
+    copy_deadline,
     describe_file,
     file_sha256,
     host,
@@ -980,7 +981,10 @@ class Poland(
                 entry.pop("text_layer", None)
             entry.pop("skipped", None)
             if saved.suffix.lower() == ".pdf" and "text_layer" not in entry:
-                entry["text_layer"] = text_layer((directory / saved).read_bytes())
+                body = (directory / saved).read_bytes()
+                entry["text_layer"] = text_layer(body)
+                if deadline := copy_deadline(entry, body):
+                    entry["bid_deadline"] = deadline.isoformat()
             entry["path"] = str(Path(directory.name, saved))
         await self.version_split_sets(directory, files)
 

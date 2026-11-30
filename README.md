@@ -153,7 +153,7 @@ Each document has:
   - `superseded`: deleted or replaced by the buyer.
   - `state`: the platform's state or heading for the file, like e-Zamówienia's `DeletedAutomatically` or Marketplanet's files table heading.
   - `notice`: a notice's copy, from TED, BZP or e-Zamówienia. A platform file named as a notice has the role `notice` or `notice_change`, without `notice`.
-  - `bid_deadline`: a notice's own bid deadline, as later notices can change it: a TED notice's, from the TED Search API; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1, else null.
+  - `bid_deadline`: the bid deadline that a notice set when it was published (`published_at`), as later notices can change it, with its offset: a TED notice's, from its XML; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1; and that of a platform's PDF copy of a BZP notice, or of a pre-eForms TED corrigendum that gives a time, read from its text. Null or absent if the notice sets none.
   - `size`: bytes, from a platform's files table.
   - `skipped`: `design_documentation` or `bill_of_quantities`, for a large file recorded but not downloaded.
   - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by nutcracker's `zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.

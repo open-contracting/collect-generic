@@ -103,6 +103,53 @@ def node_text(selector):
     return normalize_space(" ".join(selector.xpath(".//text()").getall()))
 
 
+# A BZP notice's bid deadline: a notice of change's new term for item 8.1, or a contract notice's 8.1.
+BZP_DATE = r"(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)"
+BZP_CHANGED_DEADLINE_RE = re.compile(
+    rf"8\.1\.?\)?\s*Termin składania (?:ofert|wniosków)[^:]*?Przed zmianą:.*?Po zmianie:\s*{BZP_DATE}", re.DOTALL
+)
+BZP_DEADLINE_RE = re.compile(rf"8\.1\.?\)\s*Termin składania (?:ofert|wniosków)[^:]*:\s*{BZP_DATE}")
+
+
+# A pre-eForms TED corrigendum's new bid deadline, as printed in its PDF.
+TED_CORRIGENDUM_DEADLINE_RE = re.compile(
+    r"Termin składania ofert[^:]*?Zamiast:.*?Powinno być: Data: (\d{2})/(\d{2})/(\d{4})"
+    r"(?: Czas lokalny: (\d{2}:\d{2}))?"
+)
+
+
+def bzp_deadline(text):
+    """
+    Return the bid deadline that a BZP notice's text sets, or None.
+
+    A notice of change sets one only if it changes item 8.1; then its last change of 8.1 is the new term.
+    """
+    if changes := BZP_CHANGED_DEADLINE_RE.findall(text):
+        return parse_datetime(changes[-1])
+    if "Przed zmianą" in text:
+        return None
+    match = BZP_DEADLINE_RE.search(text)
+    return parse_datetime(match.group(1)) if match else None
+
+
+def copy_deadline(document, body):
+    """Return the bid deadline set by a PDF copy of a BZP notice, or of a timed pre-eForms TED corrigendum, or None."""
+    if document.get("role") not in {"notice", "notice_change"}:
+        return None
+    try:
+        with pymupdf.open(stream=body, filetype="pdf") as pdf:
+            text = normalize_space(" ".join(page.get_text() for page in pdf))
+    except Exception:  # noqa: BLE001 # a damaged or encrypted PDF has no readable deadline
+        return None
+    if "BZP" in text and (deadline := bzp_deadline(text)):
+        return deadline
+    if matches := TED_CORRIGENDUM_DEADLINE_RE.findall(text):
+        day, month, year, time = matches[-1]
+        if time:
+            return parse_datetime(f"{year}-{month}-{day} {time}")
+    return None
+
+
 def text_layer(body):
     """Return whether a PDF is ``text``, ``low`` (little text) or ``no_text``, from up to 20 pages, or None."""
     try:

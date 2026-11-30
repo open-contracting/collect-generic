@@ -19,6 +19,7 @@ from generic_scrapy.poland.common import (
     SKIPPABLE_FILE_SIZE,
     UNSAFE_FILENAME_RE,
     WARSAW,
+    copy_deadline,
     host,
     save_file,
     text_layer,
@@ -168,6 +169,8 @@ class LinksMixin:
             file_entry["size"] = len(response.body)
             if path.suffix.lower() == ".pdf":
                 file_entry["text_layer"] = text_layer(response.body)
+                if deadline := copy_deadline(file_entry, response.body):
+                    file_entry["bid_deadline"] = deadline.isoformat()
             file_entry["path"] = str(path)
         return entries
 

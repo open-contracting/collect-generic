@@ -25,6 +25,7 @@ from scrapy.exceptions import UsageError
 
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
+    copy_deadline,
     describe_file,
     file_sha256,
     host,
@@ -238,12 +239,15 @@ def new_document(path, name, title, size, published):
 
 
 def describe(store, documents):
-    """Set the stored files' ``sha256``, ``file_size``, ``members`` and, for a PDF, ``text_layer``."""
+    """Set the stored files' ``sha256``, ``file_size``, ``members``, and a PDF's ``text_layer`` and deadline."""
     for d in documents:
         path = store / d["path"]
         describe_file(d, path)
         if path.suffix.lower() == ".pdf":
-            d["text_layer"] = text_layer(path.read_bytes())
+            body = path.read_bytes()
+            d["text_layer"] = text_layer(body)
+            if deadline := copy_deadline(d, body):
+                d["bid_deadline"] = deadline.isoformat()
 
 
 def stored_files(row):
