@@ -196,7 +196,7 @@ The tasks are in oecd-poland's `labels/hand_collection.csv` (CRLF line endings),
 - `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
 - `procedure_url`, `notice_ids`, `bid_deadline` (Polish time) and the case's `authority` and `subject`.
 
-To share the queue, serve a copy over HTTP, so that edits don't reach the person collecting half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
+To read the queue in a browser, serve a copy over HTTP, so that you don't read it half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
 
 ##### What arrives
 
