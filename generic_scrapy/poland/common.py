@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pymupdf
+from nutcracker.archive import zip_name
 
 HTML_PAGE_ERROR = "HTML page instead of the file"
 EMPTY_FILE_ERROR = "empty response instead of the file"
@@ -239,39 +240,6 @@ def zip_directory(tail):
         return None
     length, offset = struct.unpack("<II", tail[end + 12 : end + 20])
     return None if offset == ZIP64_OFFSET else (offset, length)
-
-
-def zip_name(raw, flags, extra=b""):
-    """Decode a ZIP member's name from its bytes, flags and extra field. Every reader of the stores should use this."""
-    if flags & 0x800:
-        return raw.decode("utf-8", "replace")
-    position = 0
-    while position + 4 <= len(extra):
-        kind, length = struct.unpack("<HH", extra[position : position + 4])
-        data = extra[position + 4 : position + 4 + length]
-        # An Info-ZIP Unicode Path field applies only if written for this name (version 1, with the name's CRC). Some
-        # archivers fill it with the name's bytes read as CP437, which is wrong for Polish names.
-        if kind == 0x7075 and len(data) > 5 and data[0] == 1 and data[1:5] == struct.pack("<I", zlib.crc32(raw)):  # noqa: PLR2004
-            try:
-                name = data[5:].decode("utf-8")
-            except UnicodeDecodeError:
-                break
-            if name != raw.decode("cp437"):
-                return name.replace("\\", "/")
-            break
-        position += 4 + length
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        # Polish Windows archivers write names in code page 852 without setting the UTF-8 flag.
-        return raw.decode("cp852")
-
-
-def zip_info_name(info):
-    """Decode a ``zipfile.ZipInfo``'s name with ``zip_name``."""
-    return zip_name(
-        info.orig_filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437"), info.flag_bits, info.extra
-    )
 
 
 def zip_entries(directory):

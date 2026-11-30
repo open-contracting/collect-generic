@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import scrapy
+from nutcracker.archive import zip_info_name, zip_is_dir
 
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
@@ -23,7 +24,6 @@ from generic_scrapy.poland.common import (
     save_file,
     words_in_order,
     write_bytes,
-    zip_info_name,
 )
 
 SMARTPZP_SLOT = "portal.smartpzp.pl"
@@ -316,7 +316,7 @@ class SmartPZPMixin:
                 # Read the archive in memory: it's untrusted, so nothing is extracted to disk.
                 with zipfile.ZipFile(io.BytesIO(response.body)) as archive:
                     for info in archive.infolist():
-                        if not info.is_dir():
+                        if not zip_is_dir(info):
                             members[unicodedata.normalize("NFC", Path(zip_info_name(info)).name)] = archive.read(info)
             else:
                 # Some buyers' archives fail, so download one file at a time. A single file isn't archived.

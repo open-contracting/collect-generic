@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 from typing import NamedTuple
 
-from nutcracker.archive import safe_member
+from nutcracker.archive import safe_member, zip_info_name, zip_is_dir
 from scrapy.commands import ScrapyCommand
 from scrapy.exceptions import UsageError
 
@@ -34,7 +34,6 @@ from generic_scrapy.poland.common import (
     parse_size,
     text_layer,
     versioned_path,
-    zip_info_name,
 )
 from generic_scrapy.poland.manual import read_rows, save_rows, store_directories
 from generic_scrapy.spiders.poland import (
@@ -95,7 +94,7 @@ def zip_items(path):
     items = []
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
-            if info.is_dir():
+            if zip_is_dir(info):
                 continue
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise SystemExit(f"{path}: {info.filename!r} is a symlink")
