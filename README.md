@@ -14,23 +14,30 @@
     - [Output](#output)
       - [Manifest fields](#manifest-fields)
     - [Running](#running)
-    - [Hand collection](#hand-collection)
-      - [The queue](#the-queue)
-      - [What arrives](#what-arrives)
-      - [Paths and fields](#paths-and-fields)
-      - [Safety checks](#safety-checks)
-      - [Adding and filling rows](#adding-and-filling-rows)
-      - [Ceding to a crawl](#ceding-to-a-crawl)
-    - [Checking procedures](#checking-procedures)
     - [Caveats](#caveats)
     - [Continuous collection](#continuous-collection)
   - [`poland_kio_orzeczenia`](#poland_kio_orzeczenia)
+    - [Caveats](#caveats-1)
   - [`poland_uzp_kontrole`](#poland_uzp_kontrole)
+    - [Caveats](#caveats-2)
   - [`poland_uzp_wyniki_kontroli`](#poland_uzp_wyniki_kontroli)
+    - [Spider arguments](#spider-arguments)
+    - [Caveats](#caveats-3)
   - [`poland_cpv`](#poland_cpv)
-- [`polandplatforms` command](#polandplatforms-command)
-- [`polandpzp` command](#polandpzp-command)
-- [`polanduzpreparse` command](#polanduzpreparse-command)
+    - [Spider arguments](#spider-arguments-1)
+    - [Caveats](#caveats-4)
+- [Commands](#commands)
+  - [`polandmanual`](#polandmanual)
+    - [The queue](#the-queue)
+    - [What arrives](#what-arrives)
+    - [Paths and fields](#paths-and-fields)
+    - [Safety checks](#safety-checks)
+    - [Adding and filling rows](#adding-and-filling-rows)
+    - [Ceding to a crawl](#ceding-to-a-crawl)
+  - [`polandcheck`](#polandcheck)
+  - [`polandplatforms`](#polandplatforms)
+  - [`polandpzp`](#polandpzp)
+  - [`polanduzpreparse`](#polanduzpreparse)
 
 ## Polish procurement spiders
 
@@ -119,7 +126,7 @@ When the crawl closes, its rows are merged into `manifest.json`, under a lock on
 
 ##### Manifest fields
 
-The fields are grouped by who uses them. The first group of each list is the stable interface for the store's readers. The spider and the commands use the second, to match files across crawls, re-check them and merge rows, and the third records how a row was collected, for people: both can change with the code. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
+The fields are grouped by who uses them. The first group of each list is the stable interface for the store's readers. The spider and the commands use the second, to match files across crawls, re-check them and merge rows, and the third records how a row was collected, for maintainers: both can change with the code. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
 
 Each row has:
 
@@ -134,15 +141,15 @@ Each row has:
 - For collection:
   - `group`: the priority group, from the CSV's splits.
   - `source`: `ezamowienia`, `platform:<host>` or `unresolved`.
-  - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#hand-collection)).
+  - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#polandmanual)).
   - `documents_restricted`: a TED notice gives only a restricted documents URL, so the documents may need access, like an account or a request. Many buyers give a public platform as that URL, whose public page may not list the documents.
   - `key_unavailable` (cached): the `role` and `title` of each key file without a file.
-- For people:
+- For maintainers:
   - `crawl`: the crawl directory's name, if crawled (a manual row from an e-Zamówienia crawl keeps it).
   - `tender_ids` (derivable): e-Zamówienia's tender ID, which is also in its `procedure_url`.
   - `files_skipped` (cached): the skipped files, counted by category.
   - `first_appeal_at` (cached): when the first `appeal` document was published. It isn't a cutoff for model input: in a two-stage procedure, the first appeal can precede the SWZ's.
-  - `notes_path` and `page_text_path`: a manual row's notes and page text (see [Hand collection](#hand-collection)).
+  - `notes_path` and `page_text_path`: a manual row's notes and page text (see [Hand collection](#polandmanual)).
 
 Each document has:
 
@@ -170,112 +177,18 @@ Each document has:
   - `data_path` (derivable): a TED notice's XML, its data in full (eForms, or TED's earlier schema): its PDF's `path`, with `.xml` for `.pdf`.
   - `dispatched_on`: the day a TED notice was sent to TED, which publishes it days later (for `date_discrepancies`).
   - `contents`: for a skipped ZIP file, each member's name and size.
-- For people:
+- For maintainers:
   - `text_layer` (cached): for a saved PDF, `text`, `low` or `no_text`, from its characters per page. `no_text` can be a scan, drawings or blanks.
   - `modified_at`: for a file in a shared folder, from the folder's listing, as shared files can change after the link is published.
   - `delete_reason`: e-Zamówienia's reason for deleting a file.
 
 #### Running
 
-The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#checking-procedures).
+The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#polandcheck).
 
 For controls and KIO cases that you'll analyse, collect every file, with `-a skip_large=false`: the analysis decides which files to use. A file the spider can't collect goes to hand collection, except PKP PLK's files over 200 MB.
 
 Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`. API responses aren't cached, so re-runs see new documents.
-
-#### Hand collection
-
-Files that the spider can't collect are collected by hand, and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep its files and add only notices (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
-
-##### The queue
-
-The tasks are in a hand collection CSV, one row per task (a control can have several), with:
-
-- `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
-- `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
-- `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
-- `procedure_url`, `notice_ids` and the case's `authority` and `subject`.
-
-To let a browser agent read the queue, serve a copy over HTTP, so that it never reads a half-written file, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
-
-##### What arrives
-
-- **A control's folder**, usually zipped as `<control_id>.zip` with one `<control_id>/` folder inside. It holds the files, in subfolders as on the platform, a `notes.txt` and sometimes a `page.txt` (the text of the procedure's page). `notes.txt` has:
-  - a `Source:` or `Source URL:` line with the procedure's URL;
-  - a `Bid deadline...: YYYY-MM-DD HH:MM` line, in Polish time (other text can follow the date);
-  - a `DOWNLOADED` section, with a line per file that gives its publication date and name, in any of the formats used so far, like `- 2022-04-27 [Zmiana SWZ nr 11] Załącznik nr 10.docx (0.02 MB)`, `2026-08-18 12:07 | SWZ.pdf | 463.83 KB | Proceeding` or `- SWZ.pdf (2025-04-11 08:13:00, procedure attachment, 326 KB)`. A date is `YYYY-MM-DD` or `DD.MM.YYYY`, with an optional time. The section ends at a heading line: `SKIPPED`, `NOT …`, `NOTES`, `MISSING`, `INCOMPLETE` or `FAILED`;
-  - other sections, like `SKIPPED` or `NOT AVAILABLE`, for people to read.
-- **PKP PLK's wrapper zips.** PKP PLK's platform (`platformazakupowa.plk-sa.pl`) wraps each download in a zip named `YYYYMMDDHHMM_Specyfikacja.zip` or `YYYYMMDDHHMM_Dokumenty.zip` (`… (1).zip` if repeated), whose members are the platform's files. They come without notes; a separate notes zip (`<control_id>/notes_*.txt`) says which files are in which.
-- **Loose files**, like large archives that the browser saved directly, with the platform's file names.
-
-##### Paths and fields
-
-Files are stored as received, never repacked: a control's zip and PKP PLK's wrapper zips are read member by member, and other files (archives included) are copied as they are. A file's path is `<control_id>/<host>-<platform procedure id>/<subfolders as on the platform>/<name>`, NFC-normalized, beside `notes.txt` and `page.txt`. Its title is `<folder> / <name>`, or its name.
-
-Each document has `path`, `url` (null), `title`, `file_name`, `size` (the received file's), `published_at` (its line's date in the notes, in Polish time), `role` (`names.file_role`: from the file's name, else from its title, as a crawl does), `superseded` (false), `state` (null) and `after_deadline`, then `sha256`, `file_size` and `members` (`common.describe_file`) and, for a PDF, `text_layer` (`common.text_layer`).
-
-A new manual row has `collection: manual`, `source: platform:<host>`, `procedure_url`, `bid_deadline_final` (and `bid_deadline_original`, if empty), `notes_path` and `page_text_path`, and no `crawl`. It keeps the crawl's notices; the crawl's other files leave the row, but stay on disk. An e-Zamówienia row (`source: ezamowienia`) keeps its source, its URL and all its documents, including its list of deleted files. Then `spiders.poland.finish()` sets each document's `after_deadline` (`after_deadline()`), the row's `first_appeal_at` (`first_appeal_at()`) and its status (`set_status(row, files(row["documents"]))`): `complete` if every key file (not a notice, not `skipped`) published before the deadline is stored, else `partial`, with `reason` "N of M key files unavailable" and `key_unavailable`. Filling a row's missing files sets `first_appeal_at` and the status the same way, without changing its other documents.
-
-##### Safety checks
-
-- **Untrusted files.** The commands only read, hash and copy the received files, and read a PDF's text layer, as the spider does. Nothing in them is executed or opened by another program. A zip member with an absolute path, a `..` part, a drive letter or a control character (nutcracker's `safe_member`), or that is a symlink, stops the command, as does a symlink among the given files or in a control's folder. macOS's `__MACOSX/`, `._*` and `.DS_Store` files are skipped.
-- **No data loss.** Each command is a dry run, unless `--apply`. It holds the store's lock (`common.manifest_lock`) throughout. Before writing, it checks that collect-generic's copy of the store's manifest (`manifests/<store>/manifest.json`, or under `--manifests`) is the same as the store's. It never overwrites a file: each destination must not exist, and each copy's size must be the received file's. Then it writes the manifest atomically (`common.write_manifest`), updates `coverage.json` (counts, `not_found`, `date_discrepancies` and `pending_downloads`), and copies both to `manifests/<store>/`.
-- **Replacing a manual row** (`--replace`) keeps the row's stored files that the batch doesn't have, as a crawl does. A received file identical to a stored one (by SHA-256) isn't copied again. A different file at the same path is saved beside it, with the first 8 characters of its SHA-256 added to its name, as the spider does, and a different `notes.txt` or `page.txt` as `notes_2.txt` or `page_2.txt`.
-
-##### Adding and filling rows
-
-Run the commands from the repository's root. Each takes a store under `FILES_STORE` (`poland_tender_documents` or `poland_kio_tender_documents`). Read the dry run's output, then run it again with `--apply`.
-
-**A control's folder, or its zip,** becomes the control's manual row:
-
-```
-scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip
-scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip --apply
-```
-
-It prints the row's folder, its files by role, how many were published after the deadline, the status before and after, and each line of the `DOWNLOADED` section that matches no received file. It stops if:
-
-- a file has no date in the notes (for example, a file that the notes don't list by its saved name): give one with `--date 'NAME=YYYY-MM-DD HH:MM'` (NAME is the file's name, or its path in the folder), or allow files without one with `--undated`;
-- the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID: give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
-- the control already has a manual row: a new collection of it replaces that row only with `--replace`;
-- the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
-
-A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
-
-**Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
-
-```
-scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip
-scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip --apply
-```
-
-Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
-
-Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV.
-
-##### Ceding to a crawl
-
-A crawl keeps a manual row's files, but records in `coverage.json`'s `manual_comparison` which files both have (by SHA-256) and which only one has; the crawled row is in the store's `runs/`. Keep the crawled row where it loses nothing: it has every manually collected file, and no information the manual row records is lost (like the reason a key file is missing, when the platform doesn't list it). Then:
-
-```
-scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25
-scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
-```
-
-replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies). A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. [Check the rows' procedures](#checking-procedures), note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
-
-#### Checking procedures
-
-A row can hold the wrong procedure's documents: the spider finds a procedure on a platform by its reference number or title, which buyers reuse, and a person can pick the wrong one too. After a crawl or a hand collection, check that each row's documents are the procedure that its notices describe:
-
-```
-scrapy polandcheck procedures poland_tender_documents
-scrapy polandcheck procedures poland_kio_tender_documents KIO_1979_25
-```
-
-For each row (or each given control), the command takes the reference numbers in its notices: a TED notice's internal identifier (BT-22, or `REFERENCE_NUMBER` before eForms), a BZP notice's *Numer referencyjny*, or else one in a notice copy's text. A lot's identifier is used only if the notice has no other, as it's often just *Część 1* (part 1). It then searches the text of the row's files published before the deadline, the SWZ first, up to 40 files of up to 100 MB each, converted by [nutcracker](https://github.com/open-contracting/nutcracker), with OCR if the text layer doesn't match (`--no-ocr` to skip it). A platform's copy of the notice counts as a match: the procedure published that notice, even with a mistyped reference.
-
-The results are in the store's `procedure_check.json` (copied beside the manifest's copy), by control: `result` (`found`, `missing`, `no_reference` or `no_files`), `references`, the notices' `titles`, and for a match, the `file`, its `role` and whether it took `ocr`. A row is checked again only if its references or files changed, or with `--force`. Review the `missing` rows: a buyer can leave the reference out of every file, so compare the titles and dates too. nutcracker's caches go in `_nutcracker` beside the store (`--cache` to change it), as they hold every converted file's text. OCR needs Tesseract with the Polish model, and archives other than ZIP need 7-Zip (see nutcracker's documentation).
 
 #### Caveats
 
@@ -377,7 +290,103 @@ PyMuPDF is AGPL-3.0 licensed (the only AGPL dep in this stack). Combining this r
 - UZP findings are partly anonymised and the notice number may be redacted in the published "Informacja o wyniku kontroli" (information on the control's result) PDF.
 - A full run is slow: PDF parsing in the Scrapy event loop is sequential, so ~10k records take several hours. The HTTP cache means re-runs after that are fast.
 
-## `polandplatforms` command
+## Commands
+
+### `polandmanual`
+
+Files that the spider can't collect are collected by hand, and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep its files and add only notices (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
+
+#### The queue
+
+The tasks are in a hand collection CSV, one row per task (a control can have several), with:
+
+- `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
+- `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
+- `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
+- `procedure_url`, `notice_ids` and the case's `authority` and `subject`.
+
+To let a browser agent read the queue, serve a copy over HTTP, so that it never reads a half-written file, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
+
+#### What arrives
+
+- **A control's folder**, usually zipped as `<control_id>.zip` with one `<control_id>/` folder inside. It holds the files, in subfolders as on the platform, a `notes.txt` and sometimes a `page.txt` (the text of the procedure's page). `notes.txt` has:
+  - a `Source:` or `Source URL:` line with the procedure's URL;
+  - a `Bid deadline...: YYYY-MM-DD HH:MM` line, in Polish time (other text can follow the date);
+  - a `DOWNLOADED` section, with a line per file that gives its publication date and name, in any of the formats used so far, like `- 2022-04-27 [Zmiana SWZ nr 11] Załącznik nr 10.docx (0.02 MB)`, `2026-08-18 12:07 | SWZ.pdf | 463.83 KB | Proceeding` or `- SWZ.pdf (2025-04-11 08:13:00, procedure attachment, 326 KB)`. A date is `YYYY-MM-DD` or `DD.MM.YYYY`, with an optional time. The section ends at a heading line: `SKIPPED`, `NOT …`, `NOTES`, `MISSING`, `INCOMPLETE` or `FAILED`;
+  - other sections, like `SKIPPED` or `NOT AVAILABLE`, for people to read.
+- **PKP PLK's wrapper zips.** PKP PLK's platform (`platformazakupowa.plk-sa.pl`) wraps each download in a zip named `YYYYMMDDHHMM_Specyfikacja.zip` or `YYYYMMDDHHMM_Dokumenty.zip` (`… (1).zip` if repeated), whose members are the platform's files. They come without notes; a separate notes zip (`<control_id>/notes_*.txt`) says which files are in which.
+- **Loose files**, like large archives that the browser saved directly, with the platform's file names.
+
+#### Paths and fields
+
+Files are stored as received, never repacked: a control's zip and PKP PLK's wrapper zips are read member by member, and other files (archives included) are copied as they are. A file's path is `<control_id>/<host>-<platform procedure id>/<subfolders as on the platform>/<name>`, NFC-normalized, beside `notes.txt` and `page.txt`. Its title is `<folder> / <name>`, or its name.
+
+Each document has `path`, `url` (null), `title`, `file_name`, `size` (the received file's), `published_at` (its line's date in the notes, in Polish time), `role` (`names.file_role`: from the file's name, else from its title, as a crawl does), `superseded` (false), `state` (null) and `after_deadline`, then `sha256`, `file_size` and `members` (`common.describe_file`) and, for a PDF, `text_layer` (`common.text_layer`).
+
+A new manual row has `collection: manual`, `source: platform:<host>`, `procedure_url`, `bid_deadline_final` (and `bid_deadline_original`, if empty), `notes_path` and `page_text_path`, and no `crawl`. It keeps the crawl's notices; the crawl's other files leave the row, but stay on disk. An e-Zamówienia row (`source: ezamowienia`) keeps its source, its URL and all its documents, including its list of deleted files. Then `spiders.poland.finish()` sets each document's `after_deadline` (`after_deadline()`), the row's `first_appeal_at` (`first_appeal_at()`) and its status (`set_status(row, files(row["documents"]))`): `complete` if every key file (not a notice, not `skipped`) published before the deadline is stored, else `partial`, with `reason` "N of M key files unavailable" and `key_unavailable`. Filling a row's missing files sets `first_appeal_at` and the status the same way, without changing its other documents.
+
+#### Safety checks
+
+- **Untrusted files.** The commands only read, hash and copy the received files, and read a PDF's text layer, as the spider does. Nothing in them is executed or opened by another program. A zip member with an absolute path, a `..` part, a drive letter or a control character (nutcracker's `safe_member`), or that is a symlink, stops the command, as does a symlink among the given files or in a control's folder. macOS's `__MACOSX/`, `._*` and `.DS_Store` files are skipped.
+- **No data loss.** Each command is a dry run, unless `--apply`. It holds the store's lock (`common.manifest_lock`) throughout. Before writing, it checks that collect-generic's copy of the store's manifest (`manifests/<store>/manifest.json`, or under `--manifests`) is the same as the store's. It never overwrites a file: each destination must not exist, and each copy's size must be the received file's. Then it writes the manifest atomically (`common.write_manifest`), updates `coverage.json` (counts, `not_found`, `date_discrepancies` and `pending_downloads`), and copies both to `manifests/<store>/`.
+- **Replacing a manual row** (`--replace`) keeps the row's stored files that the batch doesn't have, as a crawl does. A received file identical to a stored one (by SHA-256) isn't copied again. A different file at the same path is saved beside it, with the first 8 characters of its SHA-256 added to its name, as the spider does, and a different `notes.txt` or `page.txt` as `notes_2.txt` or `page_2.txt`.
+
+#### Adding and filling rows
+
+Run the commands from the repository's root. Each takes a store under `FILES_STORE` (`poland_tender_documents` or `poland_kio_tender_documents`). Read the dry run's output, then run it again with `--apply`.
+
+**A control's folder, or its zip,** becomes the control's manual row:
+
+```
+scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip
+scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip --apply
+```
+
+It prints the row's folder, its files by role, how many were published after the deadline, the status before and after, and each line of the `DOWNLOADED` section that matches no received file. It stops if:
+
+- a file has no date in the notes (for example, a file that the notes don't list by its saved name): give one with `--date 'NAME=YYYY-MM-DD HH:MM'` (NAME is the file's name, or its path in the folder), or allow files without one with `--undated`;
+- the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID: give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
+- the control already has a manual row: a new collection of it replaces that row only with `--replace`;
+- the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
+
+A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
+
+**Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
+
+```
+scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip
+scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/202611271845_Specyfikacja.zip ~/Downloads/"18. Wyjaśnienia treści SWZ nr 6.zip" --notes ~/Downloads/PLK_keyfiles_notes.zip --apply
+```
+
+Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
+
+Then [check the rows' procedures](#polandcheck) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV.
+
+#### Ceding to a crawl
+
+A crawl keeps a manual row's files, but records in `coverage.json`'s `manual_comparison` which files both have (by SHA-256) and which only one has; the crawled row is in the store's `runs/`. Keep the crawled row where it loses nothing: it has every manually collected file, and no information the manual row records is lost (like the reason a key file is missing, when the platform doesn't list it). Then:
+
+```
+scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25
+scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
+```
+
+replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies). A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. [Check the rows' procedures](#polandcheck), note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
+
+### `polandcheck`
+
+A row can hold the wrong procedure's documents: the spider finds a procedure on a platform by its reference number or title, which buyers reuse, and a person can pick the wrong one too. After a crawl or a hand collection, check that each row's documents are the procedure that its notices describe:
+
+```
+scrapy polandcheck procedures poland_tender_documents
+scrapy polandcheck procedures poland_kio_tender_documents KIO_1979_25
+```
+
+For each row (or each given control), the command takes the reference numbers in its notices: a TED notice's internal identifier (BT-22, or `REFERENCE_NUMBER` before eForms), a BZP notice's *Numer referencyjny*, or else one in a notice copy's text. A lot's identifier is used only if the notice has no other, as it's often just *Część 1* (part 1). It then searches the text of the row's files published before the deadline, the SWZ first, up to 40 files of up to 100 MB each, converted by [nutcracker](https://github.com/open-contracting/nutcracker), with OCR if the text layer doesn't match (`--no-ocr` to skip it). A platform's copy of the notice counts as a match: the procedure published that notice, even with a mistyped reference.
+
+The results are in the store's `procedure_check.json` (copied beside the manifest's copy), by control: `result` (`found`, `missing`, `no_reference` or `no_files`), `references`, the notices' `titles`, and for a match, the `file`, its `role` and whether it took `ocr`. A row is checked again only if its references or files changed, or with `--force`. Review the `missing` rows: a buyer can leave the reference out of every file, so compare the titles and dates too. nutcracker's caches go in `_nutcracker` beside the store (`--cache` to change it), as they hold every converted file's text. OCR needs Tesseract with the Polish model, and archives other than ZIP need 7-Zip (see nutcracker's documentation).
+
+### `polandplatforms`
 
 Counts the `poland` spider's controls (and KIO cases) by platform, to find platforms that are worth an adapter: the rows collected by hand (`collection: manual`) and crawled (whatever their status) in the stores under `FILES_STORE`, and, with `--tasks`, the controls with open tasks in a hand collection CSV. Each platform shows the spider's adapter for it, if any.
 
@@ -387,7 +396,7 @@ scrapy polandplatforms --tasks hand_collection.csv
 scrapy polandplatforms --stores poland_tender_documents --output platforms.csv
 ```
 
-## `polandpzp` command
+### `polandpzp`
 
 Aggregates the distributions of articles of the Pzp (*Prawo zamówień publicznych*, the Public Procurement Law) from the latest `poland_kio_orzeczenia` and `poland_uzp_kontrole` crawls under `FILES_STORE`. Writes `pzp_article_counts.csv`, `pzp_subclause_counts.csv` and `uzp_category_breakdown.csv` to `polandpzp/` or `--output-dir`. When a `poland_cpv` crawl is also present, additionally writes `cpv_counts.csv` and `cpv_division_by_dimension.csv` (cross-tab of CPV, Common Procurement Vocabulary, division × the quality dimension of the OPZ, the description of what's procured, with three "simple-subset" filtered rows for divs 48/72/33).
 
@@ -397,7 +406,7 @@ scrapy polandpzp --output-dir ./out
 scrapy polandpzp --kio-crawl 20260603_142206    # specific crawl dirs (also --uzp-crawl, --cpv-crawl)
 ```
 
-## `polanduzpreparse` command
+### `polanduzpreparse`
 
 Parses a `poland_uzp_wyniki_kontroli` crawl's saved PDFs and texts again, without downloading anything, and rewrites its `files.json`, `controls.json` and `controls.csv`. Use it after changing the spider's parsing. `--ocr` OCRs the first pages of a result whose header table isn't in its text, as `-a ocr=true` does.
 
