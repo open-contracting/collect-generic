@@ -146,7 +146,7 @@ UST_RE = re.compile(r"ust\.\s*([\d\-\u2013]+(?:\s*(?:i|oraz|,)\s*(?:ust\.\s*)?[\
 PKT_RE = re.compile(r"pkt\s*(\d+)")
 LAW_2004_RE = re.compile(r"29 stycznia 2004|Pzp\s*2004|ustawy z 2004")
 
-# Columns of oecd-poland's uzp_manifest.csv, then this spider's additions.
+# Columns of oecd-poland's uzp_manifest.csv, with this spider's additions marked.
 CONTROL_COLUMNS = [
     "control_id",
     "kind",
@@ -160,15 +160,18 @@ CONTROL_COLUMNS = [
     "notice",
     "notice_ids",
     "value",
+    # Additions: the value's figures.
     "value_pln",
     "value_eur",
     "whole_value_pln",
     "whole_value_eur",
     "whole_value_label",
     "value_figures",
+    # uzp_manifest.csv's again.
     "result_date",
     "files",
     "urls",
+    # Additions.
     "file_kinds",
     "law",
     "breached_articles",

@@ -498,8 +498,8 @@ class Poland(
     - ``-a from_date=YYYY-MM-DD -a until_date=YYYY-MM-DD``: walks contract notices in Board/Search by publication
       date, both days included, which reaches closed tenders too.
     - ``-a notice_numbers=<csv>``: resolves each control's BZP or TED notices (or tender IDs or documents URLs) to its
-      procedure, for the oecd-poland control analysis. ``-a priority=cn_test,art124_test`` selects priority groups,
-      and ``-a controls=KU_1_24,KU_2_24`` selects controls.
+      procedure. ``-a priority=cn_test,art124_test`` selects priority groups, and ``-a controls=KU_1_24,KU_2_24``
+      selects controls.
 
     For each tender, writes:
       - tender.json         — Search/GetTender response

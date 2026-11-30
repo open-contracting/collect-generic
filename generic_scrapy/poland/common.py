@@ -57,7 +57,7 @@ NOTICE_RE = re.compile(
     r"20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
     r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
 )
-# Same normalisation as oecd-poland's labels/scripts/build_uzp_labels.py.
+# Each form of notice number, and its normalised form.
 NOTICE_PATTERNS = (
     # BZP, e.g. "2024/BZP 00354990/01"
     (
@@ -86,8 +86,7 @@ FILE_NUMBER_RE = re.compile(r"^(\d+)__")
 WARSAW = zoneinfo.ZoneInfo("Europe/Warsaw")
 BUYER_STOPWORDS = {"spolka", "ograniczona", "odpowiedzialnoscia", "akcyjna", "the"}
 
-# Characters per page below which a PDF has no text layer to speak of (a scan, drawings or blanks), as in oecd-poland's
-# control_files/scripts/build_inventory.py.
+# Characters per page below which a PDF has no text layer to speak of (a scan, drawings or blanks).
 NO_TEXT_CHARS_PER_PAGE = 50
 LOW_TEXT_CHARS_PER_PAGE = 300
 TEXT_LAYER_PAGES = 20
