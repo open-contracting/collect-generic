@@ -194,7 +194,7 @@ The tasks are in a hand collection CSV, one row per task (a control can have sev
 - `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
 - `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
 - `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
-- `procedure_url`, `notice_ids`, `bid_deadline` (Polish time) and the case's `authority` and `subject`.
+- `procedure_url`, `notice_ids` and the case's `authority` and `subject`.
 
 To let a browser agent read the queue, serve a copy over HTTP, so that it never reads a half-written file, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
 
