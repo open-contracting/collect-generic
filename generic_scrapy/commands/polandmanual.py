@@ -674,12 +674,12 @@ class PolandManual(ScrapyCommand):
 
         A crawl keeps a manual row, but records in coverage.json's manual_comparison which files both have (by
         SHA-256) and which only one has; the crawled row is in the store's runs/. Keep the crawled row where it loses
-        nothing: it has every file collected by hand, with the same role, and no information the manual row records is
+        nothing: it has every file collected by hand, and no information the manual row records is
         lost (like the reason a key file is missing, when the platform doesn't list it).
 
         The crawled row is the control's latest in the store's runs/<runs glob>, from a crawl that downloaded files.
         The manual row cedes only if it's manual, the crawled row has the same group, and it has every file of the
-        manual row, by SHA-256, with the same role (or any, if the manual role is other). A manual file also counts if
+        manual row, by SHA-256. A manual file also counts if
         it's a member of a crawled archive (by size and CRC-32), like a platform's zip unpacked by hand, or if its
         title is given with --except, like a hand-made transcript of a page. The manual row's unavailable key files are
         printed, to check that the crawled row records them too.
@@ -723,15 +723,6 @@ class PolandManual(ScrapyCommand):
                         missing.append(d["title"])
                 if missing:
                     raise SystemExit(f"{control_id}: the crawl lacks {missing}")
-                # A manual "other" records nothing that the crawl's role could lose. A manual role can be its folder's,
-                # where file_role gives the file's.
-                if changed := [
-                    d["title"]
-                    for k, d in hand.items()
-                    if found[k]["role"] not in {d["role"], file_role(d.get("file_name"), d["title"])}
-                    and d["role"] != "other"
-                ]:
-                    raise SystemExit(f"{control_id}: roles differ for {changed}")
                 extra = [d for k, d in found.items() if k not in hand]
                 sys.stdout.write(
                     f"{control_id}: {len(hand)} files the same, {len(extra)} more "

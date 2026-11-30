@@ -149,7 +149,6 @@ Each document has:
 - For consumers:
   - `path`: relative to the output directory, or null if there's no file.
   - `title` and `published_at`.
-  - `role`: `swz`, the terms of reference; `opz`, the description of what's procured; `ppu`, the draft contract terms, *projektowane postanowienia umowy*; `annex`; `swz_change`; `qa`, questions and answers; `appeal`, `notice`, `notice_change` or `other`, from its name. `appeal` covers appeals, calls to join them, the buyer's answers and the rulings of KIO, the National Appeal Chamber, *Krajowa Izba Odwoławcza*.
   - `after_deadline` (cached): published after the bid deadline (see the merge, above).
   - `superseded`: deleted or replaced by the buyer.
   - `state`: the platform's state or heading for the file, like e-Zamówienia's `DeletedAutomatically` or Marketplanet's files table heading.
@@ -159,7 +158,10 @@ Each document has:
   - `skipped`: `design_documentation` or `bill_of_quantities`, for a large file recorded but not downloaded.
   - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by nutcracker's `zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.
   - `sha256` (cached): of the saved file.
+  - `repacked`: for an archive repacked without drawings and design documentation, to save space: `at`, the `original_parts`' `path`, `size` and `sha256`, and the `removed` members' `name`, `size` and `crc`.
+  - `repacked_into`: for another part of a repacked split set, whose file was deleted, the new archive's path.
 - For collection:
+  - `role`: `swz`, the terms of reference; `opz`, the description of what's procured; `ppu`, the draft contract terms, *projektowane postanowienia umowy*; `annex`; `swz_change`; `qa`, questions and answers; `appeal`, `notice`, `notice_change` or `other`, from its name. `appeal` covers appeals, calls to join them, the buyer's answers and the rulings of KIO, the National Appeal Chamber, *Krajowa Izba Odwoławcza*.
   - `url`, `file_name` and `document_id` (e-Zamówienia's): to match the file across crawls.
   - `error`: why there's no file. A link to another site that fails or leads to a web page counts as a missing file.
   - `download_pending`: not downloaded by a crawl with `-a downloads=false`.
@@ -168,8 +170,6 @@ Each document has:
   - `data_path` (derivable): a TED notice's XML, its data in full (eForms, or TED's earlier schema): its PDF's `path`, with `.xml` for `.pdf`.
   - `dispatched_on`: the day a TED notice was sent to TED, which publishes it days later (for `date_discrepancies`).
   - `contents`: for a skipped ZIP file, each member's name and size.
-  - `repacked`: for an archive repacked without drawings and design documentation, to save space: `at`, the `original_parts`' `path`, `size` and `sha256`, and the `removed` members' `name`, `size` and `crc`.
-  - `repacked_into`: for another part of a repacked split set, whose file was deleted, the new archive's path.
 - For people:
   - `text_layer` (cached): for a saved PDF, `text`, `low` or `no_text`, from its characters per page. `no_text` can be a scan, drawings or blanks.
   - `modified_at`: for a file in a shared folder, from the folder's listing, as shared files can change after the link is published.
@@ -255,14 +255,14 @@ Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck pro
 
 ##### Ceding to a crawl
 
-A crawl keeps a manual row, but records in `coverage.json`'s `manual_comparison` which files both have (by SHA-256) and which only one has; the crawled row is in the store's `runs/`. Keep the crawled row where it loses nothing: it has every manually collected file, with the same role, and no information the manual row records is lost (like the reason a key file is missing, when the platform doesn't list it). Then:
+A crawl keeps a manual row, but records in `coverage.json`'s `manual_comparison` which files both have (by SHA-256) and which only one has; the crawled row is in the store's `runs/`. Keep the crawled row where it loses nothing: it has every manually collected file, and no information the manual row records is lost (like the reason a key file is missing, when the platform doesn't list it). Then:
 
 ```
 scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25
 scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
 ```
 
-replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. [Check the rows' procedures](#checking-procedures), note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
+replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies). A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. [Check the rows' procedures](#checking-procedures), note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
 
 #### Checking procedures
 
