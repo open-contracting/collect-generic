@@ -18,11 +18,11 @@ from generic_scrapy.poland.common import (
     node_text,
     parse_datetime,
     parse_size,
-    role,
     size_tolerance,
     write_bytes,
 )
 from generic_scrapy.poland.marketplanet import MARKETPLANET_DATETIME_RE
+from generic_scrapy.poland.names import role
 
 LOGINTRADE_PROCEDURE_RE = re.compile(r"/zapytania_email,(\d+),\w+\.html")
 LOGINTRADE_DATETIME_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4}) - (\d{2}:\d{2})")

@@ -20,11 +20,10 @@ from generic_scrapy.poland.common import (
     UNSAFE_FILENAME_RE,
     WARSAW,
     host,
-    role,
     save_file,
-    skippable,
     text_layer,
 )
+from generic_scrapy.poland.names import role, skippable
 
 GOOGLE_DRIVE_HOSTS = {"drive.google.com", "docs.google.com"}
 GOOGLE_DRIVE_FILE_RE = re.compile(r"/file/d/([\w-]+)")

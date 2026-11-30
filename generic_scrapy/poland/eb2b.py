@@ -10,7 +10,8 @@ from urllib.parse import urlencode, urlparse
 
 import scrapy
 
-from generic_scrapy.poland.common import UNSAFE_FILENAME_RE, alphanumeric, parse_datetime, role, write_bytes
+from generic_scrapy.poland.common import UNSAFE_FILENAME_RE, alphanumeric, parse_datetime, write_bytes
+from generic_scrapy.poland.names import role
 
 EB2B_LIMIT_ERROR = "platform error: download limit"
 # For example: "Przekroczono dozwolony limit pobierania plików [...] (za 19 min. 30 sek.)", "(za  5 sek.)" or "(za  )"

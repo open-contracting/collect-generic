@@ -26,7 +26,6 @@ from scrapy.exceptions import UsageError
 from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
     describe_file,
-    file_role,
     file_sha256,
     host,
     manifest_lock,
@@ -36,6 +35,7 @@ from generic_scrapy.poland.common import (
     versioned_path,
 )
 from generic_scrapy.poland.manual import read_rows, save_rows, store_directories
+from generic_scrapy.poland.names import file_role
 from generic_scrapy.spiders.poland import (
     NOTICE_SEPARATOR_RE,
     PRIORITY_GROUPS,

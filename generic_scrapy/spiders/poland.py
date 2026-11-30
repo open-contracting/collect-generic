@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-29"
+__generated_at__ = "2026-11-30"
 
 import asyncio
 import collections
@@ -32,7 +32,6 @@ from generic_scrapy.poland.common import (
     require_store,
     same_buyer,
     save_file,
-    skippable,
     split_sets,
     text_layer,
     versioned_path,
@@ -47,20 +46,22 @@ from generic_scrapy.poland.josephine import JOSEPHINE_HOST, JosephineMixin
 from generic_scrapy.poland.links import LinksMixin
 from generic_scrapy.poland.logintrade import LogintradeMixin
 from generic_scrapy.poland.marketplanet import MARKETPLANET_HOSTS, MarketplanetMixin
+from generic_scrapy.poland.names import (
+    NAME_PUBLICATION_DATE_RE,
+    contract_notice,
+    modified,
+    opening,
+    opening_report,
+    post_deadline,
+    skippable,
+)
 from generic_scrapy.poland.smartpzp import SMARTPZP_SLOT, SmartPZPMixin
 from generic_scrapy.poland.ted import TEDMixin, ted_publication_number, ted_xml_open
 from generic_scrapy.poland.zeto import ZETO_HOSTS, ZETO_OFFER_RE, ZetoMixin
 
 JSON_ERROR_RE = re.compile(rb'\s*\{\s*"success"\s*:\s*false\b')
-# Documents published after the bid deadline, or on its day for the opening.
-POST_DEADLINE_RE = re.compile(
-    r"wyb[oó]r|wynik|udzieleni|uniewa|rozstrzygni|punktacj|cofni|\(can-|\(veat|wgl[aą]d|udost[eę]pnieni\w* ofert"
-)
-OPENING_RE = re.compile(r"otwarci|kwo[tc]|zestawieni\w* ofert|złożonych ofert|art\.? ?222")
 TED_NUMBER_RE = re.compile(r"^TED (\d+)-\d{4}")
 OJS_COPY_RE = re.compile(r"OJS\d{3}-0*(\d+)")
-# Platform files downloaded after the SWZ, OPZ, contract terms, changes and answers.
-MINOR_ROLES = {"annex", "other"}
 RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
 # The start of an e-Zamówienia attachment's file name, its document's objectId.
 EZAMOWIENIA_DOCUMENT_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_\d+)?__")
@@ -106,7 +107,7 @@ def after_deadline(document, published, deadline):
         return True
     midnight = published.timetz().replace(tzinfo=None) == dt.time()
     same_day = published.date() == deadline.astimezone(published.tzinfo).date()
-    return midnight and same_day and bool(OPENING_RE.search(document_text(document)))
+    return midnight and same_day and opening(document)
 
 
 def open_procedure(store, documents):
@@ -126,8 +127,7 @@ def opened_on(documents, deadline):
     """Return whether an opening report is dated the deadline's day, showing that the deadline wasn't extended."""
     return any(
         not notice(d)
-        and OPENING_REPORT_RE.search(text := document_text(d))
-        and not NOT_OPENING_REPORT_RE.search(text)
+        and opening_report(d)
         and (published := parse_datetime(d.get("published_at")))
         and published.date() == deadline.astimezone(published.tzinfo).date()
         for d in documents
@@ -146,8 +146,7 @@ def first_round_deadline(documents, final):
         published
         for d in documents
         if not notice(d)
-        and OPENING_REPORT_RE.search(text := document_text(d))
-        and not NOT_OPENING_REPORT_RE.search(text)
+        and opening_report(d)
         and (published := parse_datetime(d.get("published_at")))
         and published.date() < final.astimezone(published.tzinfo).date()
     ]
@@ -165,19 +164,14 @@ def first_round_deadline(documents, final):
     return max((deadline for _, deadline in deadlines if deadline <= first), default=None)
 
 
-def document_text(document):
-    return f"{document.get('title') or ''} {document.get('file_name') or ''}".lower().replace("_", " ")
-
-
 def extends(document, deadline):
     """Return whether the document, published after the deadline, shows that the deadline was extended."""
     published = parse_datetime(document.get("published_at"))
     if not published or published <= deadline or document.get("role") == "appeal":
         return False
-    text = document_text(document)
-    if POST_DEADLINE_RE.search(text):
+    if post_deadline(document):
         return False
-    return not (OPENING_RE.search(text) and published.date() == deadline.date())
+    return not (opening(document) and published.date() == deadline.date())
 
 
 def notice(document):
@@ -341,22 +335,16 @@ def first_notice_deadline(documents, notice_ids):
         and notice(d)
         and (ted if (d.get("url") or "").startswith("https://ted.europa.eu/") else bzp)
     ]
-    # Contract notices, not corrigenda: a second lot's contract notice published the same day is a notice_change.
-    contract = [d for d in notices if d.get("role") == "notice" or re.search(r"\(cn[-)]|^ContractNotice", d["title"])]
-    days = [(d.get("published_at") or "")[:10] for d in contract if d.get("role") == "notice"]
+    # Contract notices, not corrigenda, including a second lot's contract notice published the same day.
+    contract = [d for d in notices if contract_notice(d)]
+    days = [(d.get("published_at") or "")[:10] for d in contract]
     if not days:
         return None
     return min(parse_datetime(d["bid_deadline"]) for d in contract if (d.get("published_at") or "")[:10] == min(days))
 
 
-# A date in a file's name that gives its publication ("z dnia 03.03.2026", "(12.12.2025 r.)"), not a new deadline.
-NAME_PUBLICATION_DATE_RE = re.compile(r"(?:z dnia|\()\s*(\d{2})\.(\d{2})\.(20\d{2})(?:\s*r\.)?")
-MODIFIED_RE = re.compile(r"po zmian|po modyfikac", re.IGNORECASE)
 # Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
 EARLY_DAYS = 3
-OPENING_REPORT_RE = re.compile(r"informacj\w* z otwarcia|z otwarcia ofert|protok\w* z otwarcia|otwarcie ofert\b")
-# A deadline change ("zmiana terminu składania i otwarcia ofert"), a later round's opening, or an invitation to it.
-NOT_OPENING_REPORT_RE = re.compile(r"zmian|termin|przesuni|dodatkow|ponown|spotkani|zaprosz")
 
 
 def date_discrepancies(row):
@@ -376,7 +364,7 @@ def date_discrepancies(row):
             add("a notice's deadline after the final deadline", f"{d['title']}: {deadline.isoformat()}")
         if (published := parse_datetime(d.get("published_at"))) and deadline.date() < published.date():
             add("a deadline before its notice's publication", f"{d['title']}: {deadline.isoformat()}")
-    notices = [d for d in row["documents"] if d.get("notice") and d.get("role") == "notice" and d.get("published_at")]
+    notices = [d for d in row["documents"] if d.get("notice") and contract_notice(d) and d.get("published_at")]
     # A buyer publishes the documents when it sends the notice, which TED publishes days later.
     sent = min(
         (dt.date.fromisoformat(d.get("dispatched_on") or d["published_at"][:10]) for d in notices), default=None
@@ -396,12 +384,10 @@ def date_discrepancies(row):
             # A name can give an earlier date (a question's, or the document it answers), but not a later one.
             if named and (named - day).days > EARLY_DAYS:
                 add("a file dated before the date in its name", f"{d['title']}: {day}")
-        if first and day == first and MODIFIED_RE.search(d["title"]):
+        if first and day == first and modified(d):
             add("a modified version dated the first notice's day", d["title"])
         # The platform's deadline can be a later round's (additional offers, a repeated round).
-        text = document_text(d)
-        report = OPENING_REPORT_RE.search(text) and not NOT_OPENING_REPORT_RE.search(text)
-        if report and final and day < final.astimezone(published.tzinfo).date():
+        if opening_report(d) and final and day < final.astimezone(published.tzinfo).date():
             add("an opening report before the final deadline", f"{d['title']}: {day}")
     return out
 
@@ -941,8 +927,8 @@ class Poland(
     # Platform adapters, for the notice_numbers mode.
 
     async def download_files(self, directory, files):
-        """Download each ``(entry, path, request)``, key documents first, and set the entry's path or error."""
-        for entry, path, request in sorted(files, key=lambda f: (f[0]["role"] in MINOR_ROLES, f[0]["size"] or 0)):
+        """Download each ``(entry, path, request)``, smallest first, and set the entry's path or error."""
+        for entry, path, request in sorted(files, key=lambda f: f[0]["size"] or 0):
             saved = path
             # Re-runs with the same crawl_time resume, as Marketplanet downloads aren't cached.
             if not (directory / path).exists() or (not (directory / path).stat().st_size and entry["size"] != 0):

@@ -11,7 +11,8 @@ from urllib.parse import urlparse
 
 import scrapy
 
-from generic_scrapy.poland.common import UNSAFE_FILENAME_RE, alphanumeric, parse_datetime, role, write_bytes
+from generic_scrapy.poland.common import UNSAFE_FILENAME_RE, alphanumeric, parse_datetime, write_bytes
+from generic_scrapy.poland.names import role
 
 # Buyers' instances of ZETO's Platforma Zamówień Publicznych (PZP).
 ZETO_HOSTS = ("zamowienia.olsztyn.eu", "przetargi.lubelskie.straz.gov.pl")

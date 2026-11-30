@@ -15,16 +15,15 @@ from generic_scrapy.poland.common import (
     UNSAFE_FILENAME_RE,
     alphanumeric,
     compact,
-    file_role,
     host,
     node_text,
     normalize_space,
     parse_datetime,
     parse_size,
-    role,
     size_tolerance,
     write_bytes,
 )
+from generic_scrapy.poland.names import file_role, role
 
 # The notice lists' path prefixes, like /pn/lasy/demand/notice/publicpzp/ or /app/demand/notice/public/.
 MARKETPLANET_LIST_RE = re.compile(

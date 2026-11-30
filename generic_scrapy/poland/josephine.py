@@ -15,9 +15,9 @@ from generic_scrapy.poland.common import (
     node_text,
     parse_datetime,
     parse_size,
-    role,
     write_bytes,
 )
+from generic_scrapy.poland.names import role
 
 JOSEPHINE_HOST = "josephine.proebiz.com"
 JOSEPHINE_TENDER_RE = re.compile(r"/tender/(\d+)")

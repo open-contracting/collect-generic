@@ -20,11 +20,11 @@ from generic_scrapy.poland.common import (
     node_text,
     normalize_space,
     parse_datetime,
-    role,
     save_file,
     words_in_order,
     write_bytes,
 )
+from generic_scrapy.poland.names import role
 
 SMARTPZP_SLOT = "portal.smartpzp.pl"
 SMARTPZP_PROCEDURE_RE = re.compile(r"/public/postepowanie\?postepowanie=(\d+)")

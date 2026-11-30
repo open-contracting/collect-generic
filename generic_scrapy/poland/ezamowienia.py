@@ -20,11 +20,11 @@ from generic_scrapy.poland.common import (
     normalize_space,
     normalize_url,
     parse_datetime,
-    role,
     text_layer,
     write_bytes,
     write_json,
 )
+from generic_scrapy.poland.names import role
 
 # Matches an h3 prefix in a BZP announcement like "1.5.1.) Ulica" or
 # "1.4) Krajowy Numer Identyfikacyjny: REGON 180792174".
