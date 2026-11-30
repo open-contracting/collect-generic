@@ -212,7 +212,12 @@ def merge(row, previous):
             return previous
         keys = {d.get("url") or d["title"] for d in found}
         kept = [d for d in previous["documents"] if not notice(d) or (d.get("url") or d["title"]) not in keys]
-        return finish({**previous, "documents": kept + found})
+        # Notices don't change the status, and a manual row's status and reason can be set by hand.
+        if final := parse_datetime(previous.get("bid_deadline_final")):
+            for document in found:
+                if published := parse_datetime(document.get("published_at")):
+                    document["after_deadline"] = after_deadline(document, published, final)
+        return {**previous, "documents": kept + found}
     if stored(previous) and not stored(row):
         # A crawl that resolved no notice (e.g. a failed TED search) changes nothing. One that found the notices but
         # stored no file keeps the earlier files, with the notices and deadlines found now.
