@@ -91,7 +91,7 @@ Some buyers require a login for attachments, and some for every page, including 
 
 With the `eb2b` adapter, a documents URL on `*.eb2b.com.pl`, `ezamowienia.krus.gov.pl` or `ezamowienia.ms.gov.pl` is either the procedure's page (`open-preview-auction.html/<id>`) or the buyer's page, in which case the procedure is found by its reference number. The spider saves the procedure page and the attachments list (as `attachments.json`), and downloads each attachment, under `<control_id>/eb2b-<id>/`. It takes the bid deadline from the procedure's data.
 
-A file's `state` is the attachment's type (e.g. *Załączniki organizatora*, the organizer's attachments). Buyers' public lists show only procedures in progress, and a bidder's account adds only its own procedures, so archived procedures need the buyer or the Public Procurement Office (PPO).
+A file's `state` is the attachment's type (e.g. *Załączniki organizatora*, the organizer's attachments). Buyers' public lists show only procedures in progress, and a bidder's account adds only its own procedures, so archived procedures need another source.
 
 ##### SmartPZP
 
@@ -185,7 +185,7 @@ Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`
 
 #### Hand collection
 
-Files that the spider can't collect are collected by hand (or requested from the PPO), and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
+Files that the spider can't collect are collected by hand, and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
 
 ##### The queue
 
@@ -288,11 +288,11 @@ The results are in the store's `procedure_check.json` (copied beside the manifes
 
 #### Continuous collection
 
-The proof of concept collects documents after a control result by the Public Procurement Office (PPO, or UZP) or a ruling by the National Appeal Chamber (KIO) is published, and doesn't archive procedures in advance. To collect for new results continuously, rather than archive all procedures (BZP, the Public Procurement Bulletin, published 142,425 contract notices in 2025), see [#61](https://github.com/open-contracting/collect-generic/issues/61):
+The proof of concept collects documents after a control result by the Public Procurement Office (UZP) or a ruling by the National Appeal Chamber (KIO) is published, and doesn't archive procedures in advance. To collect for new results continuously, rather than archive all procedures (BZP, the Public Procurement Bulletin, published 142,425 contract notices in 2025), see [#61](https://github.com/open-contracting/collect-generic/issues/61):
 
 1. **Follow new KIO rulings.** Appeals are lodged and decided while the procedure is open, so resolving each new ruling's notices (`poland_cpv`, then this spider's `notice_numbers` mode) within a few weeks should find most files online.
 2. **Archive procedures above the ex-ante control thresholds** (€20m for works, €10m for supplies and services) when they're published, with the date mode and a value filter that doesn't exist yet. That's a few hundred procedures a year; at the tender store's 0.2 GB per control, about 50–100 GB.
-3. **Don't archive the rest.** Ad-hoc controls take place after the procedure (a median of 436 days from bid deadline to result), so ask the PPO for the copies submitted for the control.
+3. **Don't archive the rest.** Ad-hoc controls take place after the procedure (a median of 436 days from bid deadline to result), so their documents need another source, like the copies submitted for the control.
 
 Only some platforms need an archive. In the stores (November 2026), e-Zamówienia had deleted the files of 41 of 61 KIO cases and 17 of 35 controls that it hosted, whereas other platforms still served files for most of theirs (88 of 127 KIO cases and 200 of 249 controls, some from 2022–2023). eB2B shows only procedures in progress, so it needs archiving too. platformazakupowa.pl (Open Nexus) hosts about 28% of both stores' procedures and keeps them, but forbids automated downloads, so its procedures need hand collection, or Open Nexus's permission. PKP PLK's (Polish Railway Lines') files over 200 MB can't be collected at all.
 
