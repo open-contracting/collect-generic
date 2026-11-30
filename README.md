@@ -177,7 +177,7 @@ Each document has:
 
 #### Running
 
-The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk.
+The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#checking-procedures).
 
 For oecd-poland's labelled controls and KIO cases, collect every file, with `-a skip_large=false`: which files reach the model is decided when its corpus is built, not here. A file the spider can't collect goes to hand collection (oecd-poland's `labels/hand_collection.csv`), except PKP PLK's files over 200 MB.
 
@@ -185,7 +185,7 @@ Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`
 
 #### Hand collection
 
-Files that the spider can't collect are collected by hand (by a colleague, or by the PPO), and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
+Files that the spider can't collect are collected by hand (or requested from the PPO), and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep it (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
 
 ##### The queue
 
@@ -196,7 +196,7 @@ The tasks are in oecd-poland's `labels/hand_collection.csv` (CRLF line endings),
 - `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
 - `procedure_url`, `notice_ids`, `bid_deadline` (Polish time) and the case's `authority` and `subject`.
 
-To share the queue, serve a copy over HTTP, so that edits don't reach the colleague half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
+To share the queue, serve a copy over HTTP, so that edits don't reach the person collecting half-written, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
 
 ##### What arrives
 
@@ -251,7 +251,7 @@ scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/20261127184
 
 Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
 
-Then update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`), and tell whoever builds the corpus which cases changed.
+Then [check the rows' procedures](#checking-procedures) (`scrapy polandcheck procedures <store> <control_id>...`), update the tasks' status in the hand collection CSV (oecd-poland's `labels/hand_collection.csv`), and note which cases changed, so that oecd-poland's corpus rebuilds them.
 
 ##### Ceding to a crawl
 
@@ -262,7 +262,7 @@ scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_4
 scrapy polandmanual cede poland_tender_documents '20261128_*.jsonl' KU_3_24 KU_42_25 --apply
 ```
 
-replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. Note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
+replaces each manual row with the control's latest crawled row in the matching runs (`runs/<glob>`), leaving out crawls with `-a downloads=false`, after checking that it has the same group and every manually collected file (by SHA-256, leaving out notices' copies) with the same role, unless the manual role is `other`. A manually collected file also counts if it's a member of one of the crawl's archives (by size and CRC-32), like a platform's zip unpacked by hand, or if its title is given with `--except` (repeatable), like a hand-made transcript of the questions and answers. It prints the files the crawl adds, the status before and after, and the manual row's unavailable key files, to check that the crawled row records them too. It removes the controls from `manual_comparison`, with the same checks and copies as `add` and `fill`. [Check the rows' procedures](#checking-procedures), note the change on the control's tasks in the hand collection CSV, then delete the manually collected copies (each identical to a stored file) and the notes and page text, which nothing reads.
 
 #### Checking procedures
 
