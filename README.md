@@ -119,7 +119,7 @@ When the crawl closes, its rows are merged into `manifest.json`, under a lock on
 
 ##### Manifest fields
 
-The fields are grouped by who uses them: the store's readers use the first group of each list; the spider and the commands use the second, to match files across crawls, re-check them and merge rows; the third records how a row was collected, for people. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
+The fields are grouped by who uses them. The first group of each list is the stable interface for the store's readers. The spider and the commands use the second, to match files across crawls, re-check them and merge rows, and the third records how a row was collected, for people: both can change with the code. Two kinds of field repeat other data. *Cached* fields are recomputed at each merge, from the row's documents or from the saved file, and kept so that the manifest can be read without the files. *Derivable* fields repeat another field.
 
 Each row has:
 
@@ -179,7 +179,7 @@ Each document has:
 
 The spider collects 8 controls at a time (or `-a concurrent_controls=<n>`), in priority order, and a control waiting out eB2B's download limit lets another start. To stop a crawl cleanly, send SIGUSR1 to the Scrapy process (not `uv`), like `kill -USR1 $(pgrep -f 'python.*scrapy crawl poland')`: the controls in progress finish, the others are skipped, and the crawl writes `coverage.json`. A re-run re-collects every control, but skips platform files already on disk. After a crawl, [check the store's procedures](#checking-procedures).
 
-For labelled controls and KIO cases, collect every file, with `-a skip_large=false`: the store's readers decide which files to use. A file the spider can't collect goes to hand collection, except PKP PLK's files over 200 MB.
+For controls and KIO cases that you'll analyse, collect every file, with `-a skip_large=false`: the analysis decides which files to use. A file the spider can't collect goes to hand collection, except PKP PLK's files over 200 MB.
 
 Attachments and notice bodies are cached under `.scrapy/data/poland/_httpcache/`. API responses aren't cached, so re-runs see new documents.
 
