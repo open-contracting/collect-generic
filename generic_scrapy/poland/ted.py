@@ -410,13 +410,16 @@ def ted_xml_deadline(xml):
     """
     Return the bid deadline that a TED notice's XML sets, or None, and whether it has a time.
 
-    eForms gives each lot's (BT-131), and the latest counts; TED's earlier schema gives a contract notice's in
+    eForms gives each lot's (BT-131), and the latest counts, or for a procedure in two stages without one, the deadline
+    for requests to participate (BT-1311); TED's earlier schema gives a contract notice's (for tenders or requests) in
     DATE_RECEIPT_TENDERS and a corrigendum's as the new value of section IV.2.2, whose time can be left out.
     """
     selector = Selector(text=xml, type="xml")
     selector.remove_namespaces()
     deadlines = []  # (deadline, whether it has a time)
-    for period in selector.xpath("//TenderSubmissionDeadlinePeriod"):
+    for period in selector.xpath("//TenderSubmissionDeadlinePeriod") or selector.xpath(
+        "//ParticipationRequestReceptionPeriod"
+    ):
         date, time = period.xpath("string(EndDate)").get(), period.xpath("string(EndTime)").get()
         if date:
             deadlines.append((ted_datetime(f"{date[:10]}T{time}" if time else date), bool(time)))

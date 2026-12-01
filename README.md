@@ -67,7 +67,7 @@ Both write under `data/poland/<crawl_directory>/<tenderId>/`, and skip tenders w
 In the `notice_numbers` mode, each notice is resolved (in `generic_scrapy/poland/ezamowienia.py` and `ted.py`):
 
 - BZP (Public Procurement Bulletin) notices: the procedure's e-Zamówienia tender, or, if it isn't run on e-Zamówienia, the procedure's web address in the notice.
-- TED (Tenders Electronic Daily) notices, with the TED Search API and the notices' XML: the documents URL (or else the restricted-documents or submission URL), and the procedure's other notices, corrigenda included. The bid deadline is the notice's (for pre-eForms notices, the deadline for tenders or requests to participate), moved by each later eForms notice published before the deadline, or else set by the latest corrigendum that sets one. A time given with Poland's offset for the other season (+01:00 in summer) gets the offset for its date. The reference number is the latest contract notice's, as later notices can correct it.
+- TED (Tenders Electronic Daily) notices, with the TED Search API and the notices' XML: the documents URL (or else the restricted-documents or submission URL), and the procedure's other notices, corrigenda included. The bid deadline is the notice's: the deadline for tenders or, in a procedure with two stages, for requests to participate, moved by each later eForms notice published before the deadline, or else set by the latest corrigendum that sets one. A time given with Poland's offset for the other season (+01:00 in summer) gets the offset for its date. The reference number is the latest contract notice's, as later notices can correct it.
 - e-Zamówienia tender IDs (`ocds-148610-…`) and documents URLs (`https://…`) as is, for a procedure that its notices don't lead to: for example, a closed tender whose notices link only to e-Zamówienia's home page (the buyer's website often gives the ID), or a notice missing from Board/Search.
 
 A documents URL on `ezamowienia.gov.pl` gives the tender ID. The files go under `data/poland_tender_documents/<control_id>/<tenderId>/` (set `-a output=…` to use another directory under `data/`, like `poland_kio_tender_documents`).
@@ -134,13 +134,13 @@ Each row has:
   - `control_id`, `notice_ids` and `procedure_url`, as in the CSV, with the URL found if the CSV has none.
   - `bid_deadline_original`: the deadline in the procedure's first contract notice, of the kind the control cites (TED or BZP).
   - `bid_deadline_final`: the deadline in effect at the end (see the merge, above).
-  - `contract_type`: `works`, `supplies` or `services`, from the notice.
   - `status` (cached): `complete` if every key file published before the bid deadline is saved, `partial` if some are, and `not_found` if none is. Every file other than notices is key, unless it's design documentation or a bill of quantities that wasn't downloaded (`skipped`), or a version that the buyer deleted or replaced (`superseded`). A row with `documents_restricted` is `partial` only if no file published before the deadline is stored.
   - `reason`: why a row isn't `complete`.
   - `documents`: the procedure's files and notices, below.
 - For collection:
   - `group`: the priority group, from the CSV's splits.
   - `source`: `ezamowienia`, `platform:<host>` or `unresolved`.
+  - `contract_type`: `works`, `supplies` or `services`, from the notice.
   - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#polandmanual)).
   - `documents_restricted`: a TED notice gives only a restricted documents URL, so the documents may need access, like an account or a request. Many buyers give a public platform as that URL, whose public page may not list the documents.
   - `key_unavailable` (cached): the `role` and `title` of each key file without a file.
