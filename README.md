@@ -144,8 +144,9 @@ Each row has:
   - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#polandmanual)).
   - `documents_restricted`: a TED notice gives only a restricted documents URL, so the documents may need access, like an account or a request. Many buyers give a public platform as that URL, whose public page may not list the documents.
   - `key_unavailable` (cached): the `role` and `title` of each key file without a file.
+  - `unavailable_note`: for a manual row, the key files that are unavailable but not listed as documents, like "collected manually without the SWZ", from `polandmanual --unavailable-note`. It makes the row `partial`, and is added to its `reason`.
 - For maintainers:
-  - `crawl`: the crawl directory's name, if crawled (a manual row from an e-Zamówienia crawl keeps it).
+  - `crawl`: the crawl directory's name, if crawled.
   - `tender_ids` (derivable): e-Zamówienia's tender ID, which is also in its `procedure_url`.
   - `files_skipped` (cached): the skipped files, counted by category.
   - `first_appeal_at` (cached): when the first `appeal` document was published. It isn't a cutoff for model input: in a two-stage procedure, the first appeal can precede the SWZ's.
@@ -174,7 +175,7 @@ Each document has:
   - `download_pending`: not downloaded by a crawl with `-a downloads=false`.
   - `remote_changed`: for a file that changed on the platform since an earlier crawl, the earlier version's `previous_path` and `previous_sha256`.
   - `file_size` (cached): of the saved file.
-  - `data_path` (derivable): a TED notice's XML, its data in full (eForms, or TED's earlier schema): its PDF's `path`, with `.xml` for `.pdf`.
+  - `data_path`: a TED notice's XML, its data in full (eForms, or TED's earlier schema), saved for every notice. Its PDF, saved only for a notice published before the bid deadline, is at the same path with `.pdf`.
   - `dispatched_on`: the day a TED notice was sent to TED, which publishes it days later (for `date_discrepancies`).
   - `contents`: for a skipped ZIP file, each member's name and size.
 - For maintainers:
@@ -349,7 +350,7 @@ It prints the row's folder, its files by role, how many were published after the
 - the control already has a manual row: a new collection of it replaces that row only with `--replace`;
 - the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
 
-A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
+A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. Key files that are unavailable but can't be listed, like an SWZ that the platform no longer shows, are described with `--unavailable-note` (on `add` or `fill`; `''` clears it). A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
 
 **Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
 
@@ -360,7 +361,7 @@ scrapy polandmanual fill poland_tender_documents KU_3_24 ~/Downloads/20261127184
 
 Each member of a wrapper zip, and each other file as it is, fills the document without a file that has its name; if several do, the one whose listed size is the file's. `--alias 'RECEIVED=LISTED'` matches a file saved under another name, and `--unwrap` treats every zip as a wrapper. The file is stored in the folder of the row's `notes_path` (or `--folder`, under the control's folder), in the subfolder of the document's title. The document gets `path`, `size` and `file_name`, and loses `error`, `skipped` and `download_pending`. A file that matches no document, or several, stops the command. Notes files (in a wrapper zip, or given with `--notes`: a text file, or a zip whose `<control_id>/notes*.txt` members are taken) are copied beside the files, as `notes_keyfiles.txt`, or `notes_keyfiles_2.txt` if a different one exists. A crawled row becomes manual, so that a crawl doesn't replace it.
 
-Then [check the rows' procedures](#polandcheck) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV.
+Then re-crawl the controls with `-a downloads=false` (and the `notice_numbers` CSV, `-a controls=<control_id>,...`), so that their rows take the procedure's notices and the deadlines they set, which the files collected by hand may not include (see [Output](#output)). Then [check the rows' procedures](#polandcheck) (`scrapy polandcheck procedures <store> <control_id>...`), and update the tasks' status in the hand collection CSV.
 
 #### Ceding to a crawl
 

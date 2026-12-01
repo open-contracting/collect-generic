@@ -314,6 +314,10 @@ class PolandManual(ScrapyCommand):
         super().add_options(parser)
         parser.add_argument("--manifests", default="manifests", help="The directory of the manifests' copies")
         parser.add_argument("--apply", action="store_true", help="Write the changes (otherwise, a dry run)")
+        parser.add_argument(
+            "--unavailable-note",
+            help="add, fill: unavailable key files that the row doesn't list, like 'no SWZ' ('' clears)",
+        )
         group = parser.add_argument_group("add")
         group.add_argument("--control", help="The control ID, if not the folder's name or the zip's top folder")
         group.add_argument("--url", help="The procedure's URL, if not the notes' Source line")
@@ -490,6 +494,10 @@ class PolandManual(ScrapyCommand):
             row.pop("crawl", None)
             row["documents"] = kept + sorted(documents, key=lambda d: d["published_at"] or "")
             row["status"], row["reason"] = "not_found", "no file collected by hand"
+            if opts.unavailable_note:
+                row["unavailable_note"] = opts.unavailable_note
+            else:
+                row.pop("unavailable_note", None)
             finish(row)
             by_id[control_id] = row
 
@@ -593,6 +601,11 @@ class PolandManual(ScrapyCommand):
                 sys.stdout.write(f"{control_id}: becomes a manual row, so that a crawl doesn't replace it\n")
                 row["collection"] = "manual"
                 row.pop("crawl", None)
+            if opts.unavailable_note is not None:
+                if opts.unavailable_note:
+                    row["unavailable_note"] = opts.unavailable_note
+                else:
+                    row.pop("unavailable_note", None)
             set_status(row, files(row["documents"]))
             row["first_appeal_at"] = first_appeal_at(row["documents"])
             by_id[control_id] = row

@@ -428,15 +428,18 @@ def set_status(row, files):
 
     Files are key unless ``skipped`` or ``superseded`` (a version the buyer deleted or replaced). If a notice restricts
     the procurement documents and no file published before the deadline is stored, the platform's public page may not
-    list them, so the row isn't complete. (Many buyers give a public platform as the restricted URL.)
+    list them, so the row isn't complete. (Many buyers give a public platform as the restricted URL.) A manual row's
+    ``unavailable_note`` names unavailable key files that its documents don't list.
     """
     key = [d for d in files if not d.get("skipped") and not d.get("superseded")]
     unavailable = [d for d in key if not d.get("path") and not d.get("after_deadline")]
     row["files_skipped"] = dict(collections.Counter(d["skipped"] for d in files if d.get("skipped")))
     row["key_unavailable"] = [{"role": d["role"], "title": d["title"]} for d in unavailable]
     if any(d.get("path") for d in key):
-        row["status"] = "partial" if unavailable else "complete"
-        row["reason"] = f"{len(unavailable)} of {len(key)} key files unavailable" if unavailable else None
+        note = row.get("unavailable_note")
+        row["status"] = "partial" if unavailable or note else "complete"
+        reasons = [f"{len(unavailable)} of {len(key)} key files unavailable"] if unavailable else []
+        row["reason"] = "; ".join([*reasons, note] if note else reasons) or None
         before_deadline = any(d.get("path") and not d.get("after_deadline") for d in key)
         if row.get("documents_restricted") and row["status"] == "complete" and not before_deadline:
             row["status"], row["reason"] = "partial", RESTRICTED_REASON
