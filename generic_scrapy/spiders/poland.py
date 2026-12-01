@@ -249,9 +249,10 @@ def merge(row, previous):
             keys.append(("id", identifier))
         if document.get("url") in stable_urls:
             keys.append(("url", document["url"]))
-        # A title can change, like when a platform's folder is added to it.
+        # A title can change, like when a platform's folder is added to it. Versions can share a title and a name.
         if name := document.get("file_name"):
-            keys.extend([(document.get("title"), name), (name, document.get("published_at"))])
+            published = document.get("published_at")
+            keys.extend([(document.get("title"), name, published), (document.get("title"), name), (name, published)])
         else:
             keys.append((document.get("title"), None))
         return keys
