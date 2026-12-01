@@ -3,20 +3,21 @@ __generated_by__ = "claude-code/claude-opus-5-5"
 __generated_at__ = "2026-11-25"
 
 import csv
+import io
 import json
 import logging
 import re
 import subprocess
 from pathlib import Path
 
-import pymupdf
+import pypdfium2
 import scrapy
 from scrapy.utils.defer import maybe_deferred_to_future
 from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, parse_notices
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices, pdf_pages
 
 logger = logging.getLogger(__name__)
 
@@ -456,31 +457,84 @@ def parse_text(flat, header_flat=None):
     return fields
 
 
-def tesseract(pixmap, lang="pol"):
+def tesseract(png, lang="pol"):
     result = subprocess.run(  # noqa: S603 # constant arguments
         ["tesseract", "stdin", "stdout", "-l", lang],  # noqa: S607 # on PATH
-        input=pixmap.tobytes("png"),
+        input=png,
         capture_output=True,
         check=True,
     )
     return result.stdout.decode()
 
 
+def render(page, dpi, *, grayscale=False):
+    """Return a page's render as PNG."""
+    buffer = io.BytesIO()
+    page.render(scale=dpi / 72, grayscale=grayscale).to_pil().save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 def ocr(body):
     """Return the text of a scanned PDF, by running tesseract on each page's render."""
-    with pymupdf.open(stream=body, filetype="pdf") as document:
-        return "\n".join(tesseract(page.get_pixmap(dpi=OCR_DPI)) for page in document)
+    pdf = pypdfium2.PdfDocument(body)
+    try:
+        return "\n".join(tesseract(render(pdf[i], OCR_DPI)) for i in range(len(pdf)))
+    finally:
+        pdf.close()
 
 
 def ocr_header(body):
     """Return the OCR text of a PDF's first pages, up to the one with the header table, in grayscale at higher DPI."""
     pages = []
-    with pymupdf.open(stream=body, filetype="pdf") as document:
-        for page in list(document)[:HEADER_OCR_PAGES]:
-            pages.append(tesseract(page.get_pixmap(dpi=HEADER_OCR_DPI, colorspace=pymupdf.csGRAY)))
+    pdf = pypdfium2.PdfDocument(body)
+    try:
+        for i in range(min(len(pdf), HEADER_OCR_PAGES)):
+            pages.append(tesseract(render(pdf[i], HEADER_OCR_DPI, grayscale=True)))
             if has_header(pages[-1]):
                 break
+    finally:
+        pdf.close()
     return "\n".join(pages)
+
+
+def page_lines(page):
+    """Return a page's words line by line, top to bottom, each line's words left to right, like a table's rows."""
+    textpage = page.get_textpage()
+    words, current = [], []
+
+    def flush():
+        if current:
+            words.append(
+                (
+                    min(c[1] for c in current),
+                    min(c[2] for c in current),
+                    max(c[3] for c in current),
+                    "".join(c[0] for c in current),
+                )
+            )
+            current.clear()
+
+    try:
+        for i in range(textpage.count_chars()):
+            char = chr(pypdfium2.raw.FPDFText_GetUnicode(textpage.raw, i))
+            if char.isspace() or char in "\x00\x02\ufffe":
+                flush()
+                continue
+            left, bottom, _, top = textpage.get_charbox(i, loose=True)
+            current.append((char, left, bottom, top))
+        flush()
+    finally:
+        textpage.close()
+
+    # A word is on a line if its middle is within the line's height. PDF coordinates run upward.
+    lines = []
+    for left, bottom, top, word in sorted(words, key=lambda w: (-w[2], w[0])):
+        middle = (bottom + top) / 2
+        if lines and lines[-1][0] <= middle <= lines[-1][1]:
+            lines[-1][2].append((left, word))
+        else:
+            lines.append([bottom, top, [(left, word)]])
+    return "".join(" ".join(word for _, word in sorted(line[2])) + "\n" for line in lines)
 
 
 def cached_ocr(name, body, function):
@@ -503,10 +557,13 @@ def header_text(uuid, body, text, *, ocr):
     if has_header(text):
         return text
     try:
-        with pymupdf.open(stream=body, filetype="pdf") as document:
-            ordered = "\n".join(page.get_text(sort=True) for page in document)
-    except pymupdf.FileDataError, RuntimeError:
+        pdf = pypdfium2.PdfDocument(body)
+    except pypdfium2.PdfiumError:
         return None
+    try:
+        ordered = "\n".join(page_lines(pdf[i]) for i in range(len(pdf)))
+    finally:
+        pdf.close()
     if has_header(ordered):
         return ordered
     if ocr and has_header(header := cached_ocr(f"{uuid}.header", body, ocr_header)):
@@ -519,7 +576,7 @@ class PolandUzpWynikiKontroli(BaseSpider):
     UZP control results (Informacja o wyniku kontroli) from gov.pl/web/uzp, ex-ante 2023 onward, ad-hoc 2021 onward.
 
     Walks the year pages under the ex-ante and ad-hoc parent pages, downloads every file and extracts its text with
-    PyMuPDF (and tesseract, with ``-a ocr=true``). Writes one JSONL row per file and control to ``files.json``, and
+    pypdfium2 (and tesseract, with ``-a ocr=true``). Writes one JSONL row per file and control to ``files.json``, and
     a per-control rollup to ``controls.json`` and ``controls.csv``. Saves the PDFs and texts under ``files/``.
     """
 
@@ -585,7 +642,7 @@ class PolandUzpWynikiKontroli(BaseSpider):
 
     async def parse_file(self, response, kind, year, title, filename, size):
         uuid = response.url.rstrip("/").rsplit("/", 1)[-1]
-        # PyMuPDF and tesseract block, so run them outside the reactor.
+        # PDFium and tesseract block, so run them outside the reactor.
         text, text_status, header = await maybe_deferred_to_future(
             deferToThread(self.extract, uuid, response.body, title, filename)
         )
@@ -621,9 +678,8 @@ class PolandUzpWynikiKontroli(BaseSpider):
         (directory / f"{uuid}.pdf").write_bytes(body)
 
         try:
-            with pymupdf.open(stream=body, filetype="pdf") as document:
-                text = "\n".join(page.get_text() for page in document)
-        except pymupdf.FileDataError, RuntimeError:
+            text = "\n".join(pdf_pages(body))
+        except pypdfium2.PdfiumError:
             self.logger.warning("Not a PDF: %s", uuid)
             text = ""
         text_status = "text"

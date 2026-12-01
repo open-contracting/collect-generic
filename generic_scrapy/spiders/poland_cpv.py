@@ -7,18 +7,17 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-import pymupdf
+import pypdfium2
 import scrapy
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, parse_notices
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices, pdf_pages
 
 # Notice numbers in both KIO rulings and UZP findings are cited on the first few pages — KIO in
 # the opening "Sygn. akt" / "Uzasadnienie" block, UZP on the cover sheet of the Informacja PDF.
 # Extracting more pages catches notice citations that UZP "Informacja o wyniku kontroli"
 # documents bury past the cover sheet. Sampling 30 no-notice UZP PDFs showed ~10% had the
-# notice on pages 6-20 and 0% needed pages beyond that. PyMuPDF stays under ~80 ms/PDF at this
-# cap.
+# notice on pages 6-20 and 0% needed pages beyond that.
 PDF_MAX_PAGES = 20
 
 # BZP notices are resolved via Board/Search, and TED notices via the TED Search API, as Board/Search only indexes BZP.
@@ -32,7 +31,7 @@ class PolandCpv(BaseSpider):
     Join KIO rulings and UZP findings to their procurement CPV codes.
 
     For each record produced by ``poland_kio_orzeczenia`` and ``poland_uzp_kontrole``, downloads
-    the associated PDF, extracts text with PyMuPDF, regexes out BZP / TED notice numbers, and
+    the associated PDF, extracts text with pypdfium2, regexes out BZP / TED notice numbers, and
     looks each up against two sources:
 
     - BZP numbers via ``mo-board/api/v1/Board/Search?NoticeNumber=…`` (Polish procurements).
@@ -47,7 +46,7 @@ class PolandCpv(BaseSpider):
 
     Caveats:
 
-    - Some KIO/UZP PDFs are scanned images; PyMuPDF returns empty text. Surfaced as
+    - Some KIO/UZP PDFs are scanned images; pypdfium2 returns empty text. Surfaced as
       ``pdf_status=empty``. OCR is out of scope.
     - UZP findings are partly anonymised and the notice number may be redacted in the published
       "Informacja o wyniku kontroli" PDF.
@@ -137,12 +136,12 @@ class PolandCpv(BaseSpider):
         )
 
     def parse_pdf(self, response, source, record_id, label, pdf_url):
-        # PyMuPDF extracts the first PDF_MAX_PAGES pages in ~20 ms per file, so this stays
+        # PDFium extracts the first PDF_MAX_PAGES pages in ~20 ms per file, so this stays
         # synchronous — Scrapy tolerates a sub-second block of the reactor per response and
         # the network is the actual bottleneck against this server (~5 s/PDF).
         try:
             text = _extract_first_pages(response.body) or ""
-        except (pymupdf.FileDataError, RuntimeError, ValueError) as exc:
+        except (pypdfium2.PdfiumError, ValueError) as exc:
             self.logger.warning("pdf parse failed: %s (%s)", pdf_url, exc)
             self.stats["pdf_error"] += 1
             yield self._row(source, record_id, label, pdf_url, None, None, [], [], pdf_status="error")
@@ -399,9 +398,8 @@ def _read_jsonl(path):
 
 
 def _extract_first_pages(body):
-    """Extract the first ``PDF_MAX_PAGES`` pages of ``body`` using PyMuPDF."""
-    with pymupdf.open(stream=body, filetype="pdf") as doc:
-        return "\n".join(doc[i].get_text() for i in range(min(PDF_MAX_PAGES, doc.page_count)))
+    """Extract the text of the first ``PDF_MAX_PAGES`` pages of ``body``."""
+    return "\n".join(pdf_pages(body, PDF_MAX_PAGES))
 
 
 CPV_RE = re.compile(r"(\d{8})(?:-\d)?\s*(?:\(([^)]*)\))?")

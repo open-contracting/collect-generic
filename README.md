@@ -246,7 +246,7 @@ For each file, saves the PDF and its text under `data/poland_uzp_wyniki_kontroli
 
 At the end of the crawl, writes one row per control to `controls.json` and `controls.csv`, with the columns `control_id`, `kind`, `year`, `outcome`, `authority`, `contract_type`, `subject`, `procedure_type`, `procedure_start`, `notice`, `notice_ids`, `value`, `result_date`, `files` and `urls`, plus `value_pln`, `value_eur`, `whole_value_pln`, `whole_value_eur`, `whole_value_label`, `value_figures`, `file_kinds`, `law`, `breached_articles` and `breach_statement`. In the CSV, multiple values are joined with `; `. Header fields come from the control's result files first. `outcome` is `not_controlled` if a file says so, `breach` if any result (one per part, for a control split into parts) finds a breach, and otherwise the first outcome found.
 
-A header table is read from the PDF's text in stream order. If that lists the labels without their values (a table laid out in columns), it's read from the text in reading order, and failing that (with `-a ocr=true`) from the OCR of the first pages at 300 dpi. A header read column by column (all labels, then all values) is matched value by value, in the labels' order. A field whose match starts with another label is left empty.
+A header table is read from the PDF's text in stream order. If that lists the labels without their values (a table laid out in columns), it's read from the text line by line (each line's words left to right, so that a row's label and value are together), and failing that (with `-a ocr=true`) from the OCR of the first pages at 300 dpi. A header read column by column (all labels, then all values) is matched value by value, in the labels' order. A field whose match starts with another label is left empty.
 
 Notice numbers are normalised as `YYYY/BZP NNNNNNNN/VV`, `YYYY/S NNN-NNNNNN`, `NNNNNN-N-YYYY` (pre-2021 BZP) and `N-YYYY` (TED eForms, no leading zeros).
 
@@ -268,7 +268,7 @@ PDFs are cached under `.scrapy/data/poland_uzp_wyniki_kontroli/_httpcache/`. The
 
 ### `poland_cpv`
 
-Joins rulings of KIO (the National Appeal Chamber) and findings of UZP (the Public Procurement Office) to the CPV (Common Procurement Vocabulary) codes of their procedures. For each record produced by `poland_kio_orzeczenia` and `poland_uzp_kontrole`, downloads the associated PDF, extracts the first 20 pages with PyMuPDF, regexes out notice numbers from BZP (the Public Procurement Bulletin) and TED (Tenders Electronic Daily, the EU's procurement journal), and looks each up:
+Joins rulings of KIO (the National Appeal Chamber) and findings of UZP (the Public Procurement Office) to the CPV (Common Procurement Vocabulary) codes of their procedures. For each record produced by `poland_kio_orzeczenia` and `poland_uzp_kontrole`, downloads the associated PDF, extracts the text of the first 20 pages with pypdfium2, regexes out notice numbers from BZP (the Public Procurement Bulletin) and TED (Tenders Electronic Daily, the EU's procurement journal), and looks each up:
 
 - BZP via `mo-board/api/v1/Board/Search?NoticeNumber=…` (Polish procurements).
 - TED via `POST api.ted.europa.eu/v3/notices/search` (above-EU procurements).
@@ -281,8 +281,6 @@ PDF and lookup responses are cached under `.scrapy/data/poland_cpv/_httpcache/` 
 
 - `-a articles=99.1,99.4,433,436`: only process KIO rulings that cite these articles. `N.U` matches art. N ust. U (any pkt); a bare `N` matches art. N (any ust., any pkt).
 - `-a kio_crawl=…` / `-a uzp_crawl=…`: read a specific `crawl_directory` instead of the latest.
-
-PyMuPDF is AGPL-3.0 licensed (the only AGPL dep in this stack). Combining this repo with PyMuPDF means the combined work effectively has to comply with AGPL terms (source disclosure including for network-deployed modified versions). Chosen here for re-processing speed — PyMuPDF extracts the first 20 pages in ~80 ms vs ~3 s for pdfminer, which matters once the PDFs are cached and we're iterating on the regex / extraction logic.
 
 #### Caveats
 

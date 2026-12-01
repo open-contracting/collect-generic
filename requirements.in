@@ -1,5 +1,5 @@
 certifi
-opencontracting-nutcracker[pdf]
+opencontracting-nutcracker
 scrapy
-pymupdf
+pypdfium2
 twisted
