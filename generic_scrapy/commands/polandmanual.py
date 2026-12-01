@@ -283,8 +283,8 @@ class PolandManual(ScrapyCommand):
     add <store> <control folder or zip>: a control's folder, or a zip of it, with notes.txt (and maybe page.txt)
     becomes the control's manual row. An existing manual row is replaced only with --replace.
 
-    fill <store> <control_id> <file>...: loose files, or PKP PLK's wrapper zips, fill the row's documents that have no
-    file, matched by file name.
+    fill <store> <control_id> [<file>...]: loose files, or PKP PLK's wrapper zips, fill the row's documents that have
+    no file, matched by file name.
 
     cede <store> <runs glob> <control_id>...: each manual row gives way to the control's crawled row, if the crawl has
     every file collected by hand.
@@ -296,7 +296,7 @@ class PolandManual(ScrapyCommand):
 
     def syntax(self):
         return (
-            "add <store> <control folder or zip> | fill <store> <control_id> <file>... "
+            "add <store> <control folder or zip> | fill <store> <control_id> [<file>...] "
             "| cede <store> <runs glob> <control_id>... [options]"
         )
 
@@ -325,7 +325,10 @@ class PolandManual(ScrapyCommand):
         )
         group.add_argument("--undated", action="store_true", help="Allow files without a publication date")
         group.add_argument(
-            "--missing", action="append", default=[], help="NAME=DATE: a listed file that wasn't received (no path)"
+            "--missing",
+            action="append",
+            default=[],
+            help="add, fill: NAME=DATE, a file not received (no path), or '[DESCRIPTION]=' if its name isn't known",
         )
         group.add_argument(
             "--requests", help="A CSV like the spider's notice_numbers, for a control without a row in the store"
@@ -351,9 +354,10 @@ class PolandManual(ScrapyCommand):
         )
 
     def run(self, args, opts):
+        changes = bool(opts.missing) or opts.unavailable_note is not None
         if len(args) == 3 and args[0] == "add":  # noqa: PLR2004
             self.add(args[1], Path(args[2]), opts)
-        elif len(args) >= 4 and args[0] == "fill":  # noqa: PLR2004
+        elif len(args) >= 3 and args[0] == "fill" and (args[3:] or changes):  # noqa: PLR2004
             self.fill(args[1], args[2], [Path(arg) for arg in args[3:]], opts)
         elif len(args) >= 4 and args[0] == "cede":  # noqa: PLR2004
             self.cede(args[1], args[2], args[3:], opts)
@@ -553,6 +557,11 @@ class PolandManual(ScrapyCommand):
             else:
                 raise SystemExit(f"Set --folder: {control_id} has no notes_path")
 
+            for name, published in name_dates(opts.missing).items():
+                if any(nfc(d.get("file_name") or "") == name for d in row["documents"]):
+                    raise SystemExit(f"{control_id}: a document is named {name}")
+                row["documents"].append(new_document(None, name, name, None, published))
+
             missing = collections.defaultdict(list)
             for d in row["documents"]:
                 if not d.get("path") and not notice(d) and d.get("file_name"):
@@ -580,6 +589,9 @@ class PolandManual(ScrapyCommand):
                     writes.append((item, destination))
                 sys.stdout.write(f"{control_id}: {destination} {item.size:,} (listed {d.get('size') or 0:,})\n")
                 d.update({"path": str(destination), "size": item.size, "file_name": name})
+                # A file whose name wasn't known is listed by a description in brackets, like "[SWZ]".
+                if d["title"].startswith("["):
+                    d["title"] = name
                 for key in ("error", "skipped", "download_pending"):
                     d.pop(key, None)
                 touched.append(d)

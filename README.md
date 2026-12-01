@@ -144,7 +144,7 @@ Each row has:
   - `collection`: `crawl`, or `manual` for documents collected by hand (see [Hand collection](#polandmanual)).
   - `documents_restricted`: a TED notice gives only a restricted documents URL, so the documents may need access, like an account or a request. Many buyers give a public platform as that URL, whose public page may not list the documents.
   - `key_unavailable` (cached): the `role` and `title` of each key file without a file.
-  - `unavailable_note`: for a manual row, the key files that are unavailable but not listed as documents, like "collected manually without the SWZ", from `polandmanual --unavailable-note`. It makes the row `partial`, and is added to its `reason`.
+  - `unavailable_note`: for a manual row, why it isn't complete, where its documents don't show it, like "interim: collect again after the bid deadline", from `polandmanual --unavailable-note`. It makes the row `partial`, and is added to its `reason`.
 - For maintainers:
   - `crawl`: the crawl directory's name, if crawled.
   - `tender_ids` (derivable): e-Zamówienia's tender ID, which is also in its `procedure_url`.
@@ -349,7 +349,7 @@ It prints the row's folder, its files by role, how many were published after the
 - the control already has a manual row: a new collection of it replaces that row only with `--replace`;
 - the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
 
-A listed file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'`, so that it counts as an unavailable key file. Key files that are unavailable but can't be listed, like an SWZ that the platform no longer shows, are described with `--unavailable-note` (on `add` or `fill`; `''` clears it). A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
+A file that couldn't be collected is recorded without a path with `--missing 'NAME=YYYY-MM-DD'` (on `add` or `fill`), so that it counts as an unavailable key file. If its name isn't known, NAME is a description in square brackets and the date is empty, like `--missing '[SWZ]='`: its role comes from the description, and `fill` replaces the description with the received file's name (with `--alias 'RECEIVED=[SWZ]'`). Anything else that keeps a row from being complete, like an interim collection before the bid deadline, is described with `--unavailable-note` (`''` clears it). A zip without a single top folder needs `--control`. For a KIO case, `--appeals` takes a CSV with `control_id` and `appeal_filed_at` and prints how many of the files were published on or after the appeal, and how many of the store's other manual rows keep such files: check how those rows treat them before applying.
 
 **Loose files, or PKP PLK's wrapper zips,** fill a row's documents that have no file (no `path`), matched by file name:
 
