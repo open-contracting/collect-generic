@@ -134,6 +134,7 @@ Each row has:
   - `control_id`, `notice_ids` and `procedure_url`, as in the CSV, with the URL found if the CSV has none.
   - `bid_deadline_original`: the deadline in the procedure's first contract notice, of the kind the control cites (TED or BZP).
   - `bid_deadline_final`: the deadline in effect at the end (see the merge, above).
+  - `bid_deadline_original_kind` and `bid_deadline_final_kind`: `tenders`, or `requests` for a deadline for requests to participate (the first stage of a restricted or negotiated procedure, or a competitive dialogue), from the notice that sets the deadline, or else the platform's page (Marketplanet's *składania wniosków*). Absent if unknown.
   - `status` (cached): `complete` if every key file published before the bid deadline is saved, `partial` if some are, and `not_found` if none is. Every file other than notices is key, unless it's design documentation or a bill of quantities that wasn't downloaded (`skipped`), or a version that the buyer deleted or replaced (`superseded`). A row with `documents_restricted` is `partial` only if no file published before the deadline is stored.
   - `reason`: why a row isn't `complete`.
   - `documents`: the procedure's files and notices, below.
@@ -161,7 +162,8 @@ Each document has:
   - `superseded`: deleted or replaced by the buyer.
   - `state`: the platform's state or heading for the file, like e-Zamówienia's `DeletedAutomatically` or Marketplanet's files table heading.
   - `notice`: a notice's copy, from TED, BZP or e-Zamówienia. A platform file named as a notice has the role `notice` or `notice_change`, without `notice`.
-  - `bid_deadline`: the bid deadline that a notice set when it was published (`published_at`), as later notices can change it, with its offset: a TED notice's, from its XML; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1; and that of a platform's PDF copy of a BZP notice, or of a pre-eForms TED corrigendum that gives a time, read from its text. Null or absent if the notice sets none.
+  - `bid_deadline`: the bid deadline that a notice set when it was published (`published_at`), as later notices can change it, with its offset: a TED notice's, from its XML; a BZP notice's, from item 8.1 of a contract notice or the new term of a notice of change that changes 8.1; and that of a platform's PDF copy of a BZP notice, or of a pre-eForms TED corrigendum that gives a time, read from its text. Null or absent if the notice sets none. In a procedure with two stages, notices give the deadline for requests to participate, as the deadline for tenders is in the invitations to the second stage.
+  - `bid_deadline_kind`: `tenders` or `requests`, for a `bid_deadline`: from an eForms notice's element (BT-131 or BT-1311), a pre-eForms notice's procedure type (a corrigendum takes its procedure's), or a BZP notice's item 8.1 (*składania ofert* or *wniosków*). Absent if unknown, like a platform's copy of a pre-eForms corrigendum.
   - `size`: bytes, from a platform's files table.
   - `skipped`: `design_documentation` or `bill_of_quantities`, for a large file recorded but not downloaded.
   - `members` (cached): for a saved ZIP file, or the entry point of a split set, each member's `name`, `size`, `crc` and `dir`, in the central directory's order, with names decoded by nutcracker's `zip_name`. A ZIP member has its own `members`, up to three levels deep. 7z and RAR files aren't listed, as their names are Unicode.

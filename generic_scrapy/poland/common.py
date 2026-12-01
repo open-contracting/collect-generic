@@ -101,9 +101,11 @@ def node_text(selector):
 # A BZP notice's bid deadline: a notice of change's new term for item 8.1, or a contract notice's 8.1.
 BZP_DATE = r"(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)"
 BZP_CHANGED_DEADLINE_RE = re.compile(
-    rf"8\.1\.?\)?\s*Termin składania (?:ofert|wniosków)[^:]*?Przed zmianą:.*?Po zmianie:\s*{BZP_DATE}", re.DOTALL
+    rf"8\.1\.?\)?\s*Termin składania (ofert|wniosków)[^:]*?Przed zmianą:.*?Po zmianie:\s*{BZP_DATE}", re.DOTALL
 )
-BZP_DEADLINE_RE = re.compile(rf"8\.1\.?\)\s*Termin składania (?:ofert|wniosków)[^:]*:\s*{BZP_DATE}")
+BZP_DEADLINE_RE = re.compile(rf"8\.1\.?\)\s*Termin składania (ofert|wniosków)[^:]*:\s*{BZP_DATE}")
+# A deadline is for tenders (offers) or, in a procedure with two stages, for requests to participate.
+DEADLINE_KINDS = {"ofert": "tenders", "wniosków": "requests"}
 
 
 # A pre-eForms TED corrigendum's new bid deadline, as printed in its PDF.
@@ -115,38 +117,44 @@ TED_CORRIGENDUM_DEADLINE_RE = re.compile(
 
 def bzp_deadline(text):
     """
-    Return the bid deadline that a BZP notice's text sets, or None.
+    Return the bid deadline that a BZP notice's text sets, and its kind (``tenders`` or ``requests``), or Nones.
 
     A notice of change sets one only if it changes item 8.1; then its last change of 8.1 is the new term.
     """
     if changes := BZP_CHANGED_DEADLINE_RE.findall(text):
-        return parse_datetime(changes[-1])
+        label, date = changes[-1]
+        return parse_datetime(date), DEADLINE_KINDS[label]
     if "Przed zmianą" in text:
-        return None
-    match = BZP_DEADLINE_RE.search(text)
-    return parse_datetime(match.group(1)) if match else None
+        return None, None
+    if match := BZP_DEADLINE_RE.search(text):
+        return parse_datetime(match.group(2)), DEADLINE_KINDS[match.group(1)]
+    return None, None
 
 
 def copy_deadline(document, body):
     """
-    Return the bid deadline set by a PDF copy of a BZP notice, or of a timed pre-eForms TED corrigendum, or None.
+    Set ``bid_deadline`` from a PDF copy of a BZP notice, or of a timed pre-eForms TED corrigendum.
+
+    ``bid_deadline_kind`` is set for a BZP notice: a TED corrigendum doesn't say whether it's for tenders or requests.
 
     ``body`` is the PDF's bytes, or a function that returns them, called only for a copy of a notice.
     """
     if document.get("role") not in {"notice", "notice_change"}:
-        return None
+        return
     try:
         with pymupdf.open(stream=body() if callable(body) else body, filetype="pdf") as pdf:
             text = normalize_space(" ".join(page.get_text() for page in pdf))
     except Exception:  # noqa: BLE001 # a damaged or encrypted PDF has no readable deadline
-        return None
-    if "BZP" in text and (deadline := bzp_deadline(text)):
-        return deadline
-    if matches := TED_CORRIGENDUM_DEADLINE_RE.findall(text):
+        return
+    deadline, kind = bzp_deadline(text) if "BZP" in text else (None, None)
+    if not deadline and (matches := TED_CORRIGENDUM_DEADLINE_RE.findall(text)):
         day, month, year, time = matches[-1]
         if time:
-            return parse_datetime(f"{year}-{month}-{day} {time}")
-    return None
+            deadline = parse_datetime(f"{year}-{month}-{day} {time}")
+    if deadline:
+        document["bid_deadline"] = deadline.isoformat()
+        if kind:
+            document["bid_deadline_kind"] = kind
 
 
 def zip_directory(tail):

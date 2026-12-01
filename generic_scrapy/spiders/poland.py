@@ -315,9 +315,35 @@ def merge(row, previous):
     return finish({**row, "documents": documents})
 
 
+def set_deadline_kinds(row):
+    """
+    Set the kinds of the row's original and final deadlines from its documents', or keep a platform page's.
+
+    A procedure's notices all give one kind, so a notice's copy that doesn't say (a pre-eForms corrigendum) takes it,
+    and so does a deadline from a platform's page, unless the procedure has two stages (the page can give either).
+    """
+    documents = [d for d in row["documents"] if d.get("bid_deadline")]
+    procedure = {d["bid_deadline_kind"] for d in documents if d.get("bid_deadline_kind")}
+    if len(procedure) == 1:
+        for document in documents:
+            document.setdefault("bid_deadline_kind", next(iter(procedure)))
+    kinds = collections.defaultdict(set)
+    for document in documents:
+        if (deadline := parse_datetime(document["bid_deadline"])) and document.get("bid_deadline_kind"):
+            kinds[deadline].add(document["bid_deadline_kind"])
+    for key in ("bid_deadline_original", "bid_deadline_final"):
+        if not (deadline := parse_datetime(row.get(key))):
+            row.pop(f"{key}_kind", None)
+        elif len(found := kinds.get(deadline, set())) == 1:
+            row[f"{key}_kind"] = next(iter(found))
+        elif procedure == {"tenders"}:
+            row.setdefault(f"{key}_kind", "tenders")
+
+
 def finish(row):
     """Flag the row's documents against its deadline, and set its first appeal and status from all its documents."""
     documents = row["documents"]
+    set_deadline_kinds(row)
     # Documents from the manifest's row were flagged against its deadline.
     if final := parse_datetime(row.get("bid_deadline_final")):
         for document in documents:
@@ -768,6 +794,8 @@ class Poland(
             row["documents"].extend(platform.get("documents", []))
             if platform.get("deadline"):
                 row["bid_deadline_final"] = platform["deadline"].isoformat()
+                if kind := platform.get("deadline_kind"):
+                    row["bid_deadline_final_kind"] = kind
         notices = self.ted_documents(ted_notices.values())
         if not tender_ids:
             notices.extend(self.bzp_documents(resolutions, directory))
@@ -812,6 +840,7 @@ class Poland(
             for document in row["documents"]:
                 if published := parse_datetime(document.get("published_at")):
                     document["after_deadline"] = after_deadline(document, published, final)
+        set_deadline_kinds(row)
         row["first_appeal_at"] = first_appeal_at(row["documents"])
         await self.save_ted_notices(ted, directory)
 
@@ -994,13 +1023,10 @@ class Poland(
             elif self.downloads and (version := await self.changed_version(directory, path, request)):
                 saved, entry["remote_changed"] = version
                 entry.pop("bid_deadline", None)
+                entry.pop("bid_deadline_kind", None)
             entry.pop("skipped", None)
-            if (
-                saved.suffix.lower() == ".pdf"
-                and "bid_deadline" not in entry
-                and (deadline := copy_deadline(entry, (directory / saved).read_bytes))
-            ):
-                entry["bid_deadline"] = deadline.isoformat()
+            if saved.suffix.lower() == ".pdf" and "bid_deadline" not in entry:
+                copy_deadline(entry, (directory / saved).read_bytes)
             entry["path"] = str(Path(directory.name, saved))
         await self.version_split_sets(directory, files)
 

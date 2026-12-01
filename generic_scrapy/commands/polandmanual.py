@@ -242,8 +242,8 @@ def describe(store, documents):
     for d in documents:
         path = store / d["path"]
         describe_file(d, path)
-        if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(d, path.read_bytes)):
-            d["bid_deadline"] = deadline.isoformat()
+        if path.suffix.lower() == ".pdf":
+            copy_deadline(d, path.read_bytes)
 
 
 def stored_files(row):
@@ -490,6 +490,7 @@ class PolandManual(ScrapyCommand):
                 row["source"], row["procedure_url"] = f"platform:{host(url)}", url
             row["bid_deadline_final"] = deadline.isoformat()
             row["bid_deadline_original"] = row.get("bid_deadline_original") or row["bid_deadline_final"]
+            row.pop("bid_deadline_final_kind", None)
             row["collection"] = "manual"
             row.pop("crawl", None)
             row["documents"] = kept + sorted(documents, key=lambda d: d["published_at"] or "")

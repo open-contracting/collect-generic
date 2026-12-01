@@ -166,8 +166,8 @@ class LinksMixin:
                 file_entry["remote_changed"] = changed
             file_entry.pop("skipped", None)
             file_entry["size"] = len(response.body)
-            if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(file_entry, response.body)):
-                file_entry["bid_deadline"] = deadline.isoformat()
+            if path.suffix.lower() == ".pdf":
+                copy_deadline(file_entry, response.body)
             file_entry["path"] = str(path)
         return entries
 

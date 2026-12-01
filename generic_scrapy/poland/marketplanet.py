@@ -107,12 +107,17 @@ class MarketplanetMixin:
             subdirectory = f"marketplanet-{match.group(1)}"
             result["urls"].append(response.url)
             # Energa labels the bid deadline "Data zakończenia". "Termin zakończenia postępowania" isn't a deadline.
-            deadline = response.xpath(
+            fieldset = response.xpath(
                 "//fieldset[span[contains(., 'składania ofert') or contains(., 'składania wniosków')"
-                " or contains(., 'zbierania ofert') or normalize-space() = 'Data zakończenia']]/section"
-            ).xpath("normalize-space()")
-            if match := MARKETPLANET_DATETIME_RE.match(deadline.get(default="")):
-                result["deadline"] = max(filter(None, [result["deadline"], parse_datetime(match.group(0))]))
+                " or contains(., 'zbierania ofert') or normalize-space() = 'Data zakończenia']]"
+            )
+            if (
+                match := MARKETPLANET_DATETIME_RE.match(fieldset.xpath("normalize-space(section)").get(default=""))
+            ) and (not result["deadline"] or parse_datetime(match.group(0)) > result["deadline"]):
+                result["deadline"] = parse_datetime(match.group(0))
+                # The deadline for requests to participate, in a procedure with two stages.
+                requests = "wniosków" in fieldset.xpath("string(span)").get(default="")
+                result["deadline_kind"] = "requests" if requests else "tenders"
 
             # The procedure's folders (like the results) are subpages, with the same files table.
             pages = [("procedure", response)]

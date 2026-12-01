@@ -211,7 +211,7 @@ class EZamowieniaMixin:
             number = notice["hit"]["noticeNumber"]
             path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number) + ".html")
             write_bytes(directory / path, notice["body"])
-            deadline = bzp_deadline(html_text(notice["body"].decode("utf-8", "replace")))
+            deadline, kind = bzp_deadline(html_text(notice["body"].decode("utf-8", "replace")))
             documents.append(
                 {
                     "path": str(Path(directory.name, path)),
@@ -222,6 +222,7 @@ class EZamowieniaMixin:
                     "role": "notice" if notice["hit"].get("noticeType") == "ContractNotice" else "notice_change",
                     "superseded": False,
                     "bid_deadline": deadline.isoformat() if deadline else None,
+                    "bid_deadline_kind": kind,
                 }
             )
         return documents
@@ -278,8 +279,8 @@ class EZamowieniaMixin:
                     entry["error"] = HTML_PAGE_ERROR
                 else:
                     write_bytes(directory / path, response.body)
-                    if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(entry, response.body)):
-                        entry["bid_deadline"] = deadline.isoformat()
+                    if path.suffix.lower() == ".pdf":
+                        copy_deadline(entry, response.body)
                     entry["path"] = str(path)
             elif document.get("url"):
                 prefix = Path("links", UNSAFE_FILENAME_RE.sub("_", document["objectId"]))
@@ -302,8 +303,9 @@ class EZamowieniaMixin:
                 "notice": True,
             }
             if response.status == HTTPStatus.OK:
-                deadline = bzp_deadline(html_text(response.text))
+                deadline, kind = bzp_deadline(html_text(response.text))
                 entry["bid_deadline"] = deadline.isoformat() if deadline else None
+                entry["bid_deadline_kind"] = kind
                 path = Path("notices", UNSAFE_FILENAME_RE.sub("_", number))
                 write_bytes(directory / path.with_suffix(".html"), response.body)
                 write_json(directory / path.with_suffix(".json"), _parse_announcement_html(response.text))

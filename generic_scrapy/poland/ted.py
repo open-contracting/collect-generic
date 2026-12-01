@@ -289,7 +289,7 @@ class TEDMixin:
 
         ``documents`` are in publication order. ``notices`` are the notices' search results, by publication number.
         """
-        previous = None
+        previous = previous_kind = None
         for document in documents:
             number = document["url"].rsplit("/", 1)[1]
             path = Path("ted", f"{number}.xml")
@@ -303,7 +303,7 @@ class TEDMixin:
             document["data_path"] = str(Path(directory.name, path))
             document["dispatched_on"] = ted_xml_dispatched(xml)
             # The search API gives a corrigendum the notice's deadline even if it doesn't change it.
-            deadline, timed = ted_xml_deadline(xml)
+            deadline, timed, kind = ted_xml_deadline(xml)
             if deadline and not timed:
                 # A corrigendum can change the date and not the time.
                 if previous:
@@ -315,7 +315,10 @@ class TEDMixin:
             if deadline and published and deadline.date() < published.date():
                 deadline = ted_xml_described_deadline(xml)
             document["bid_deadline"] = deadline.isoformat() if deadline else None
+            # A pre-eForms corrigendum's deadline is of the kind its procedure's notices set.
+            document["bid_deadline_kind"] = (kind or previous_kind) if deadline else None
             previous = deadline or previous
+            previous_kind = kind or previous_kind
 
     async def save_ted_notices(self, documents, directory):
         """Save the Polish PDF of each TED notice published before the bid deadline."""
@@ -406,20 +409,41 @@ def ted_datetime(value):
     return value
 
 
+# Pre-eForms procedure types whose notices give the deadline for requests to participate.
+TWO_STAGE_PROCEDURES = (
+    "PT_RESTRICTED",
+    "PT_ACCELERATED_RESTRICTED",
+    "PT_NEGOTIATED_WITH_PRIOR_CALL",
+    "PT_COMPETITIVE_NEGOTIATION",
+    "PT_ACCELERATED_NEGOTIATED",
+    "PT_COMPETITIVE_DIALOGUE",
+    "PT_INNOVATION_PARTNERSHIP",
+)
+
+
 def ted_xml_deadline(xml):
     """
-    Return the bid deadline that a TED notice's XML sets, or None, and whether it has a time.
+    Return the bid deadline that a TED notice's XML sets, whether it has a time, and its kind, or Nones.
 
     eForms gives each lot's (BT-131), and the latest counts, or for a procedure in two stages without one, the deadline
-    for requests to participate (BT-1311); TED's earlier schema gives a contract notice's (for tenders or requests) in
-    DATE_RECEIPT_TENDERS and a corrigendum's as the new value of section IV.2.2, whose time can be left out.
+    for requests to participate (BT-1311). TED's earlier schema gives a contract notice's in DATE_RECEIPT_TENDERS, for
+    tenders or requests by its procedure type, and a corrigendum's as the new value of section IV.2.2, whose time can
+    be left out. The kind is ``tenders`` or ``requests`` (to participate), or None if the notice doesn't say (a
+    pre-eForms corrigendum).
     """
     selector = Selector(text=xml, type="xml")
     selector.remove_namespaces()
     deadlines = []  # (deadline, whether it has a time)
-    for period in selector.xpath("//TenderSubmissionDeadlinePeriod") or selector.xpath(
-        "//ParticipationRequestReceptionPeriod"
-    ):
+    tenders = selector.xpath("//TenderSubmissionDeadlinePeriod")
+    if tenders:
+        kind = "tenders"
+    elif selector.xpath("//ParticipationRequestReceptionPeriod"):
+        kind = "requests"
+    elif selector.xpath("//*[starts-with(local-name(), 'PT_')]"):
+        kind = "requests" if selector.xpath("|".join(f"//{t}" for t in TWO_STAGE_PROCEDURES)) else "tenders"
+    else:  # a pre-eForms corrigendum doesn't give the procedure's type
+        kind = None
+    for period in tenders or selector.xpath("//ParticipationRequestReceptionPeriod"):
         date, time = period.xpath("string(EndDate)").get(), period.xpath("string(EndTime)").get()
         if date:
             deadlines.append((ted_datetime(f"{date[:10]}T{time}" if time else date), bool(time)))
@@ -440,7 +464,8 @@ def ted_xml_deadline(xml):
         if date:
             deadlines.append((parse_datetime(f"{date} {time}" if time else f"{date} 00:00"), bool(time)))
     deadlines = [(deadline, timed) for deadline, timed in deadlines if deadline]
-    return max(deadlines, key=lambda item: item[0], default=(None, False))
+    deadline, timed = max(deadlines, key=lambda item: item[0], default=(None, False))
+    return deadline, timed, kind if deadline else None
 
 
 def ted_xml_dispatched(xml):
