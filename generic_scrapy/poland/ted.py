@@ -24,7 +24,6 @@ from generic_scrapy.poland.common import (
     normalize_url,
     parse_datetime,
     reference_numbers,
-    text_layer,
     write_bytes,
 )
 
@@ -329,7 +328,6 @@ class TEDMixin:
             # TED renders the PDF on each download (its creation time, its current template), so keep the first.
             if (directory / path).exists():
                 document["path"] = str(Path(directory.name, path))
-                document["text_layer"] = text_layer((directory / path).read_bytes())
                 continue
             response = await self.fetch(self.TED_PDF_URL.format(n=number), cache=True)
             if response.status != HTTPStatus.OK:
@@ -339,7 +337,6 @@ class TEDMixin:
             else:
                 write_bytes(directory / path, response.body)
                 document["path"] = str(Path(directory.name, path))
-                document["text_layer"] = text_layer(response.body)
 
     async def ted_search(self, query):
         """Return the matching notices, or the HTTP status if the search failed."""

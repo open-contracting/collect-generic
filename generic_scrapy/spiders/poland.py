@@ -34,7 +34,6 @@ from generic_scrapy.poland.common import (
     same_buyer,
     save_file,
     split_sets,
-    text_layer,
     versioned_path,
     write_bytes,
     write_manifest,
@@ -993,13 +992,14 @@ class Poland(
                 write_bytes(directory / path, response.body)
             elif self.downloads and (version := await self.changed_version(directory, path, request)):
                 saved, entry["remote_changed"] = version
-                entry.pop("text_layer", None)
+                entry.pop("bid_deadline", None)
             entry.pop("skipped", None)
-            if saved.suffix.lower() == ".pdf" and "text_layer" not in entry:
-                body = (directory / saved).read_bytes()
-                entry["text_layer"] = text_layer(body)
-                if deadline := copy_deadline(entry, body):
-                    entry["bid_deadline"] = deadline.isoformat()
+            if (
+                saved.suffix.lower() == ".pdf"
+                and "bid_deadline" not in entry
+                and (deadline := copy_deadline(entry, (directory / saved).read_bytes))
+            ):
+                entry["bid_deadline"] = deadline.isoformat()
             entry["path"] = str(Path(directory.name, saved))
         await self.version_split_sets(directory, files)
 
@@ -1024,7 +1024,7 @@ class Poland(
                 elif version := await self.changed_version(directory, path, request, suffix):
                     entry["path"] = str(Path(directory.name, version[0]))
                     entry["remote_changed"] = version[1]
-                    entry.pop("text_layer", None)
+                    entry.pop("bid_deadline", None)
 
     async def changed_version(self, directory, path, request, suffix=None):
         """

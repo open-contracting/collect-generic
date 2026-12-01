@@ -22,7 +22,6 @@ from generic_scrapy.poland.common import (
     normalize_space,
     normalize_url,
     parse_datetime,
-    text_layer,
     write_bytes,
     write_json,
 )
@@ -279,10 +278,8 @@ class EZamowieniaMixin:
                     entry["error"] = HTML_PAGE_ERROR
                 else:
                     write_bytes(directory / path, response.body)
-                    if path.suffix.lower() == ".pdf":
-                        entry["text_layer"] = text_layer(response.body)
-                        if deadline := copy_deadline(entry, response.body):
-                            entry["bid_deadline"] = deadline.isoformat()
+                    if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(entry, response.body)):
+                        entry["bid_deadline"] = deadline.isoformat()
                     entry["path"] = str(path)
             elif document.get("url"):
                 prefix = Path("links", UNSAFE_FILENAME_RE.sub("_", document["objectId"]))

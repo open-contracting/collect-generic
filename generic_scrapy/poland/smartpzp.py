@@ -17,6 +17,7 @@ from generic_scrapy.poland.common import (
     DOWNLOADS_FALSE_ERROR,
     EMPTY_FILE_ERROR,
     UNSAFE_FILENAME_RE,
+    copy_deadline,
     node_text,
     normalize_space,
     parse_datetime,
@@ -345,6 +346,8 @@ class SmartPZPMixin:
                     entry["remote_changed"] = changed
                 entry["path"] = str(Path(directory.name, path))
                 entry["size"] = len(body)
+                if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(entry, body)):
+                    entry["bid_deadline"] = deadline.isoformat()
 
     async def smartpzp_selection(self, procedure_url, cookiejar, view_state, keys):
         """Select documents and download them: an archive, or the file if there's one."""

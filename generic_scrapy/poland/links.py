@@ -22,7 +22,6 @@ from generic_scrapy.poland.common import (
     copy_deadline,
     host,
     save_file,
-    text_layer,
 )
 from generic_scrapy.poland.names import role, skippable
 
@@ -167,10 +166,8 @@ class LinksMixin:
                 file_entry["remote_changed"] = changed
             file_entry.pop("skipped", None)
             file_entry["size"] = len(response.body)
-            if path.suffix.lower() == ".pdf":
-                file_entry["text_layer"] = text_layer(response.body)
-                if deadline := copy_deadline(file_entry, response.body):
-                    file_entry["bid_deadline"] = deadline.isoformat()
+            if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(file_entry, response.body)):
+                file_entry["bid_deadline"] = deadline.isoformat()
             file_entry["path"] = str(path)
         return entries
 

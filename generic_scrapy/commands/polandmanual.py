@@ -32,7 +32,6 @@ from generic_scrapy.poland.common import (
     manifest_lock,
     parse_datetime,
     parse_size,
-    text_layer,
     versioned_path,
 )
 from generic_scrapy.poland.manual import read_rows, save_rows, store_directories
@@ -239,15 +238,12 @@ def new_document(path, name, title, size, published):
 
 
 def describe(store, documents):
-    """Set the stored files' ``sha256``, ``file_size``, ``members``, and a PDF's ``text_layer`` and deadline."""
+    """Set the stored files' ``sha256``, ``file_size`` and ``members``, and a PDF copy of a notice's deadline."""
     for d in documents:
         path = store / d["path"]
         describe_file(d, path)
-        if path.suffix.lower() == ".pdf":
-            body = path.read_bytes()
-            d["text_layer"] = text_layer(body)
-            if deadline := copy_deadline(d, body):
-                d["bid_deadline"] = deadline.isoformat()
+        if path.suffix.lower() == ".pdf" and (deadline := copy_deadline(d, path.read_bytes)):
+            d["bid_deadline"] = deadline.isoformat()
 
 
 def stored_files(row):

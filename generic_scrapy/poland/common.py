@@ -86,10 +86,6 @@ FILE_NUMBER_RE = re.compile(r"^(\d+)__")
 WARSAW = zoneinfo.ZoneInfo("Europe/Warsaw")
 BUYER_STOPWORDS = {"spolka", "ograniczona", "odpowiedzialnoscia", "akcyjna", "the"}
 
-# Characters per page below which a PDF has no text layer to speak of (a scan, drawings or blanks).
-NO_TEXT_CHARS_PER_PAGE = 50
-LOW_TEXT_CHARS_PER_PAGE = 300
-TEXT_LAYER_PAGES = 20
 # A ZIP file's member-list offset when the real one is in a ZIP64 record.
 ZIP64_OFFSET = 0xFFFFFFFF
 
@@ -132,11 +128,15 @@ def bzp_deadline(text):
 
 
 def copy_deadline(document, body):
-    """Return the bid deadline set by a PDF copy of a BZP notice, or of a timed pre-eForms TED corrigendum, or None."""
+    """
+    Return the bid deadline set by a PDF copy of a BZP notice, or of a timed pre-eForms TED corrigendum, or None.
+
+    ``body`` is the PDF's bytes, or a function that returns them, called only for a copy of a notice.
+    """
     if document.get("role") not in {"notice", "notice_change"}:
         return None
     try:
-        with pymupdf.open(stream=body, filetype="pdf") as pdf:
+        with pymupdf.open(stream=body() if callable(body) else body, filetype="pdf") as pdf:
             text = normalize_space(" ".join(page.get_text() for page in pdf))
     except Exception:  # noqa: BLE001 # a damaged or encrypted PDF has no readable deadline
         return None
@@ -147,19 +147,6 @@ def copy_deadline(document, body):
         if time:
             return parse_datetime(f"{year}-{month}-{day} {time}")
     return None
-
-
-def text_layer(body):
-    """Return whether a PDF is ``text``, ``low`` (little text) or ``no_text``, from up to 20 pages, or None."""
-    try:
-        with pymupdf.open(stream=body, filetype="pdf") as pdf:
-            pages = min(len(pdf), TEXT_LAYER_PAGES)
-            if not pages:
-                return None
-            chars = sum(len(pdf[i].get_text().strip()) for i in range(pages)) / pages
-    except Exception:  # noqa: BLE001 # a damaged or encrypted PDF has no measurable text layer
-        return None
-    return "no_text" if chars < NO_TEXT_CHARS_PER_PAGE else "low" if chars < LOW_TEXT_CHARS_PER_PAGE else "text"
 
 
 def zip_directory(tail):
