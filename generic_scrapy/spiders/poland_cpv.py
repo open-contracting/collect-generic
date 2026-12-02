@@ -7,11 +7,12 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-import pypdfium2
 import scrapy
+from nutcracker import pdf_text
+from nutcracker.exceptions import ConversionError
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, parse_notices, pdf_pages
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices
 
 # Notice numbers in both KIO rulings and UZP findings are cited on the first few pages — KIO in
 # the opening "Sygn. akt" / "Uzasadnienie" block, UZP on the cover sheet of the Informacja PDF.
@@ -141,7 +142,7 @@ class PolandCpv(BaseSpider):
         # the network is the actual bottleneck against this server (~5 s/PDF).
         try:
             text = _extract_first_pages(response.body) or ""
-        except (pypdfium2.PdfiumError, ValueError) as exc:
+        except (ConversionError, ValueError) as exc:
             self.logger.warning("pdf parse failed: %s (%s)", pdf_url, exc)
             self.stats["pdf_error"] += 1
             yield self._row(source, record_id, label, pdf_url, None, None, [], [], pdf_status="error")
@@ -399,7 +400,7 @@ def _read_jsonl(path):
 
 def _extract_first_pages(body):
     """Extract the text of the first ``PDF_MAX_PAGES`` pages of ``body``."""
-    return "\n".join(pdf_pages(body, PDF_MAX_PAGES))
+    return "\n".join(pdf_text(body, PDF_MAX_PAGES))
 
 
 CPV_RE = re.compile(r"(\d{8})(?:-\d)?\s*(?:\(([^)]*)\))?")

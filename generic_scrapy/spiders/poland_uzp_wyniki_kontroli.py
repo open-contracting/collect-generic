@@ -12,12 +12,14 @@ from pathlib import Path
 
 import pypdfium2
 import scrapy
+from nutcracker import pdf_text
+from nutcracker.exceptions import ConversionError
 from scrapy.utils.defer import maybe_deferred_to_future
 from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, parse_notices, pdf_pages
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices
 
 logger = logging.getLogger(__name__)
 
@@ -678,8 +680,8 @@ class PolandUzpWynikiKontroli(BaseSpider):
         (directory / f"{uuid}.pdf").write_bytes(body)
 
         try:
-            text = "\n".join(pdf_pages(body))
-        except pypdfium2.PdfiumError:
+            text = "\n".join(pdf_text(body))
+        except ConversionError:
             self.logger.warning("Not a PDF: %s", uuid)
             text = ""
         text_status = "text"

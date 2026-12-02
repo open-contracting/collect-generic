@@ -18,7 +18,7 @@ import zlib
 import zoneinfo
 from urllib.parse import urlparse
 
-from nutcracker import pdf_pdfium
+from nutcracker import pdf_text
 from nutcracker.archive import zip_name
 
 from generic_scrapy.poland.names import FOLD
@@ -94,13 +94,6 @@ def normalize_space(text):
     return " ".join((text or "").split())
 
 
-def pdf_pages(body, limit=None):
-    """Return the text of a PDF's pages, or of its first ``limit`` pages. Raise ``pypdfium2.PdfiumError`` if bad."""
-    # nutcracker's reader adds text kept only as ActualText, and form fields' and annotations' text.
-    with pdf_pdfium.Document(body) as pdf:
-        return [pdf[i].text() for i in range(min(len(pdf), limit or len(pdf)))]
-
-
 def node_text(selector):
     return normalize_space(" ".join(selector.xpath(".//text()").getall()))
 
@@ -149,7 +142,7 @@ def copy_deadline(document, body):
     if document.get("role") not in {"notice", "notice_change"}:
         return
     try:
-        text = normalize_space(" ".join(pdf_pages(body() if callable(body) else body)))
+        text = normalize_space(" ".join(pdf_text(body() if callable(body) else body)))
     except Exception:  # noqa: BLE001 # a damaged or encrypted PDF has no readable deadline
         return
     deadline, kind = bzp_deadline(text) if "BZP" in text else (None, None)
