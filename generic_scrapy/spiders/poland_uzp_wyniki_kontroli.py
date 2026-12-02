@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-12-01"
+__generated_at__ = "2026-12-02"
 
 import csv
 import io
@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 import pypdfium2
@@ -22,6 +23,9 @@ from generic_scrapy.base_spiders.base_spider import BaseSpider
 from generic_scrapy.poland.common import NOTICE_RE, parse_notices
 
 logger = logging.getLogger(__name__)
+
+# PDFium isn't thread-safe.
+PDFIUM_LOCK = threading.Lock()
 
 # A text layer that is shorter than this, or in which fewer letters than this ratio have diacritics, is unusable.
 # Some PDFs' fonts lack a Unicode map for Polish letters, so every word containing one is dropped.
@@ -679,7 +683,7 @@ class PolandUzpWynikiKontroli(BaseSpider):
         uuid = response.url.rstrip("/").rsplit("/", 1)[-1]
         # PDFium and tesseract block, so run them outside the reactor.
         text, text_status, header = await maybe_deferred_to_future(
-            deferToThread(self.extract, uuid, response.body, title, filename)
+            deferToThread(self.extract_one, uuid, response.body, title, filename)
         )
 
         flat = flatten(text)
@@ -705,6 +709,11 @@ class PolandUzpWynikiKontroli(BaseSpider):
             }
             self.rows.append(row)
             yield row
+
+    def extract_one(self, *args):
+        """Run extract() for one file at a time."""
+        with PDFIUM_LOCK:
+            return self.extract(*args)
 
     def extract(self, uuid, body, title, filename):
         """Save the PDF and its text, and return the text, its ``text_status`` and the header table's text."""
