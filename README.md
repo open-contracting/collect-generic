@@ -250,6 +250,8 @@ A header table is read from the PDF's text in stream order. If that lists the la
 
 Notice numbers are normalised as `YYYY/BZP NNNNNNNN/VV`, `YYYY/S NNN-NNNNNN`, `NNNNNN-N-YYYY` (pre-2021 BZP) and `N-YYYY` (TED eForms, no leading zeros).
 
+Each TED notice's XML is saved as `ted/<N-YYYY>.xml`, and each BZP notice since 2021 as its e-Zamówienia Board/Search results, `bzp/<YYYY-BZP-NNNNNNNN-VV>.json`, and its HTML beside them (pre-2021 BZP notices aren't saved). A number without its version (`YYYY/BZP NNNNNNNN`) is read as the procedure's contract notice. `controls.csv` gives the values of each control's contract notice (else its first notice), apart from the header's, in the columns `notice_number`, `notice_form` (like `ContractNotice` or `F02_2014`), `notice_authority`, `notice_contract_type` (`works`, `supplies` or `services`), `notice_subject`, `notice_procedure_type` (TED's code, like `open`, or the BZP notice's words after *w trybie*, like `podstawowym`, basic), `notice_date` (a TED notice's dispatch date, or a BZP notice's publication date, which starts an open procedure), `notice_value` (the estimated value and currency, if given) and `notice_mismatch`, which lists why the notice might be another procedure's: `buyer` if neither its buyer nor its title is similar to the header's, and `date` if its date is over a day from `procedure_start`. Some results cite another procedure's notice, or give the wrong year.
+
 Breached articles are read from the breach statement, which opens with *stwierdza naruszenie*, *stwierdzono naruszenie* or *informuje o stwierdzonym naruszeniu* (finds, found or reports a breach) and closes at *UZASADNIENIE* (statement of reasons) or, in objections rulings, *Pismem z dnia* ("by letter of") or *Zamawiający wniósł* ("the buyer lodged"). Articles 596–620 (the control provisions), articles of other statutes and regulations, and articles cited as references (*o którym mowa w*) are excluded, and ranges (`ust. 4-6`) are expanded.
 
 #### Spider arguments
@@ -408,7 +410,7 @@ scrapy polandpzp --kio-crawl 20260603_142206    # specific crawl dirs (also --uz
 
 ### `polanduzpreparse`
 
-Parses a `poland_uzp_wyniki_kontroli` crawl's saved PDFs and texts again, without downloading anything, and rewrites its `files.json`, `controls.json` and `controls.csv`. Use it after changing the spider's parsing. `--ocr` OCRs the first pages of a result whose header table isn't in its text, as `-a ocr=true` does.
+Parses a `poland_uzp_wyniki_kontroli` crawl's saved PDFs, texts and notices again, without downloading anything, and rewrites its `files.json`, `controls.json` and `controls.csv`. Use it after changing the spider's parsing. `--ocr` OCRs the first pages of a result whose header table isn't in its text, as `-a ocr=true` does.
 
 ```
 scrapy polanduzpreparse 20261115_000800 --ocr

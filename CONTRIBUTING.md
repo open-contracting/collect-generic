@@ -11,6 +11,7 @@ The code that decides values from what was fetched can be wrong without failing:
 | `generic_scrapy/poland/rows.py` | A control's row in a manifest: merging a crawl with the stored row, deadlines and their kinds, `after_deadline`, the first appeal, `status` and `reason`, date discrepancies. Used by the `poland` spider and `polandmanual`. |
 | `generic_scrapy/poland/names.py` | A file's role (SWZ, notice, Q&A, opening report, etc.) from its name and title, and whether it's published after the deadline by nature. |
 | `generic_scrapy/poland/common.py` | Mostly helpers for fetching and saving, but also: `copy_deadline` and `bzp_deadline` (the deadline in a notice's copy), the reading of split ZIP archives (`zip_set_*`, `archive_members`), and the manifest's lock and writes. |
+| `generic_scrapy/poland/notices.py` | The values of a UZP control's notice, from TED or e-Zamówienia, and whether the notice is another procedure's. |
 | `generic_scrapy/poland/manual.py` | Reading and saving a store's manifest rows, and their copies. |
 | `generic_scrapy/commands/polandmanual.py` | Adding hand-collected files to a store: matching files to documents, publication dates from the notes, ceding a row to a crawl. |
 | `generic_scrapy/commands/polandcheck.py` | Whether a row's files are for the control's procedure, by its notices' references. |

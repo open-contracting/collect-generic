@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-29"
+__generated_at__ = "2026-12-02"
 
 import asyncio
 import datetime as dt
@@ -474,6 +474,49 @@ def ted_xml_dispatched(xml):
     selector.remove_namespaces()
     value = selector.xpath("string(/*/IssueDate)").get() or selector.xpath("string(//DATE_DISPATCH_NOTICE)").get()
     return value[:10] if re.match(r"\d{4}-\d{2}-\d{2}", value) else None
+
+
+def ted_xml_summary(xml):
+    """
+    Return a TED notice's form, buyer, contract type, title, procedure type, dispatch date and estimated value.
+
+    The contract type is ``works``, ``supplies`` or ``services``, and the procedure type is eForms' code (like
+    ``open``) or, before eForms, the procedure's element without its ``PT_`` prefix, in lowercase.
+    """
+    selector = Selector(text=xml, type="xml")
+    selector.remove_namespaces()
+    if forms := selector.xpath("//FORM_SECTION/*[@LG]"):
+        form = next((f for f in forms if f.attrib["LG"] == "PL"), forms[0])
+        procedure = form.xpath(".//PROCEDURE/*[starts-with(name(), 'PT_')]")
+        value = form.xpath(".//OBJECT_CONTRACT/VAL_ESTIMATED_TOTAL")
+        return {
+            "form": form.root.tag,
+            "authority": form.xpath("normalize-space((.//OFFICIALNAME)[1])").get() or None,
+            "contract_type": (form.xpath("string(.//TYPE_CONTRACT/@CTYPE)").get() or "").lower() or None,
+            "subject": form.xpath("normalize-space(.//OBJECT_CONTRACT/TITLE)").get() or None,
+            "procedure_type": procedure[0].root.tag.removeprefix("PT_").lower() if procedure else None,
+            "date": ted_xml_dispatched(xml),
+            "value": f"{value[0].xpath('normalize-space()').get()} {value[0].attrib.get('CURRENCY')}"
+            if value
+            else None,
+        }
+    root = selector.xpath("/*")[0]
+    # Joint procurement lists many buyers: take the group leader or central purchasing body, else the first.
+    lead = "//Organization[GroupLeadIndicator='true' or AwardingCPBIndicator='true']/Company"
+    buyer = root.xpath("normalize-space(//ContractingParty/Party/PartyIdentification/ID)").get()
+    first = f"//Organization/Company[PartyIdentification/ID='{buyer}']"
+    value = root.xpath("ProcurementProject/RequestedTenderTotal/EstimatedOverallContractAmount")
+    return {
+        "form": root.root.tag,
+        "authority": root.xpath(f"normalize-space({lead}/PartyName/Name)").get()
+        or root.xpath(f"normalize-space({first}/PartyName/Name)").get()
+        or None,
+        "contract_type": root.xpath("normalize-space(ProcurementProject/ProcurementTypeCode)").get() or None,
+        "subject": root.xpath("normalize-space(ProcurementProject/Name)").get() or None,
+        "procedure_type": root.xpath("normalize-space(TenderingProcess/ProcedureCode)").get() or None,
+        "date": ted_xml_dispatched(xml),
+        "value": f"{value[0].xpath('normalize-space()').get()} {value[0].attrib.get('currencyID')}" if value else None,
+    }
 
 
 def ted_xml_described_deadline(xml):

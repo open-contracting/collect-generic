@@ -23,6 +23,7 @@ from generic_scrapy.poland.common import (
     MAX_FILE_SIZE,
     SKIPPABLE_FILE_SIZE,
     TENDER_ID_RE,
+    FetchMixin,
     copy_deadline,
     describe_file,
     file_sha256,
@@ -96,6 +97,7 @@ class Poland(
     ZetoMixin,
     JosephineMixin,
     LinksMixin,
+    FetchMixin,
     BaseSpider,
 ):
     """
@@ -707,17 +709,6 @@ class Poland(
                 await asyncio.sleep(minutes * 60 + seconds + 5)
             finally:
                 await self.control_slots.acquire()
-
-    async def fetch(self, url_or_request, *, cache=False):
-        """Download a URL or request through the downloader middlewares. Return a status-0 response on failure."""
-        request = url_or_request
-        if isinstance(request, str):
-            request = scrapy.Request(request, meta={"dont_cache": not cache}, dont_filter=True)
-        try:
-            return await self.crawler.engine.download_async(request)
-        except Exception as e:  # noqa: BLE001 # download errors are reported per document
-            self.logger.warning("Failed %s: %r", request.url, e)
-            return scrapy.http.Response(request.url, status=0, request=request)
 
     async def get_json(self, url, retries=3):
         """Return the JSON body, retrying the server's ``{"error": …}`` responses (usually Elasticsearch timeouts)."""

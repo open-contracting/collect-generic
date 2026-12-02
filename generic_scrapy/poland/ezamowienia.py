@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-29"
+__generated_at__ = "2026-12-02"
 
 import datetime as dt
 import json
@@ -360,6 +360,33 @@ class EZamowieniaMixin:
 def html_text(html):
     """Return an HTML page's text, with whitespace collapsed."""
     return normalize_space(" ".join(scrapy.Selector(text=html).xpath("//body//text()").getall()))
+
+
+def bzp_notice_hit(hits, number):
+    """Return the Board/Search hit for a BZP notice number, or for its contract notice if the number has no version."""
+    hits = [hit for hit in hits or [] if number in {hit.get("noticeNumber"), hit.get("bzpNumber")}]
+    return min(hits, key=lambda hit: (hit.get("noticeType") != "ContractNotice", hit["noticeNumber"]), default=None)
+
+
+def bzp_notice_summary(hit, html):
+    """
+    Return a BZP notice's type, buyer, contract type, title, procedure type, publication date and value.
+
+    The contract type is ``works``, ``supplies`` or ``services``, and the procedure type is the notice's words after
+    "Zamówienie udzielane jest w trybie" (the procedure is awarded in), like "podstawowym" (basic).
+    """
+    text = html_text(html) if html else ""
+    procedure = re.search(r"Zamówienie udzielane jest w trybie (.+?) na podstawie", text)
+    value = re.search(r"Wartość zamówienia: (\d[\d ]*(?:,\d+)?) (\w+)", text)
+    return {
+        "form": hit.get("noticeType"),
+        "authority": normalize_space(hit.get("organizationName") or "") or None,
+        "contract_type": ORDER_TYPES.get(hit.get("orderType")),
+        "subject": normalize_space(hit.get("orderObject") or "") or None,
+        "procedure_type": procedure.group(1) if procedure else None,
+        "date": (hit.get("publicationDate") or "")[:10] or None,
+        "value": f"{value.group(1).replace(' ', '').replace(',', '.')} {value.group(2)}" if value else None,
+    }
 
 
 def bzp_html_open(html):

@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-29"
+__generated_at__ = "2026-12-02"
 
 import bz2
 import collections
@@ -18,6 +18,7 @@ import zlib
 import zoneinfo
 from urllib.parse import urlparse
 
+import scrapy
 from nutcracker import pdf_text
 from nutcracker.archive import zip_name
 
@@ -444,6 +445,19 @@ def require_store(directory):
 
 def host(url):
     return urlparse(url if "://" in url else f"https://{url}").netloc.lower().split(":")[0].removeprefix("www.")
+
+
+class FetchMixin:
+    async def fetch(self, url_or_request, *, cache=False):
+        """Download a URL or request through the downloader middlewares. Return a status-0 response on failure."""
+        request = url_or_request
+        if isinstance(request, str):
+            request = scrapy.Request(request, meta={"dont_cache": not cache}, dont_filter=True)
+        try:
+            return await self.crawler.engine.download_async(request)
+        except Exception as e:  # noqa: BLE001 # download errors are reported per document
+            self.logger.warning("Failed %s: %r", request.url, e)
+            return scrapy.http.Response(request.url, status=0, request=request)
 
 
 class BrowserUserAgentMiddleware:

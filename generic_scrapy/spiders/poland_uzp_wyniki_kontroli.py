@@ -9,7 +9,9 @@ import logging
 import re
 import subprocess
 import threading
+from http import HTTPStatus
 from pathlib import Path
+from urllib.parse import quote
 
 import pypdfium2
 import scrapy
@@ -20,7 +22,10 @@ from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, parse_notices
+from generic_scrapy.poland.common import NOTICE_RE, FetchMixin, parse_notices, write_bytes
+from generic_scrapy.poland.ezamowienia import EZamowieniaMixin, bzp_notice_hit
+from generic_scrapy.poland.notices import NOTICE_COLUMNS, notice_fields, notice_path
+from generic_scrapy.poland.ted import TEDMixin
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +205,8 @@ CONTROL_COLUMNS = [
     "law",
     "breached_articles",
     "breach_statement",
+    # Additions: the notice's values, from TED or e-Zamówienia (see notice_fields()).
+    *NOTICE_COLUMNS,
 ]
 VALUE_FIELDS = {
     "value_pln": None,
@@ -610,13 +617,14 @@ def header_text(uuid, body, text, *, ocr):
     return None
 
 
-class PolandUzpWynikiKontroli(BaseSpider):
+class PolandUzpWynikiKontroli(TEDMixin, EZamowieniaMixin, FetchMixin, BaseSpider):
     """
     UZP control results (Informacja o wyniku kontroli) from gov.pl/web/uzp, ex-ante 2023 onward, ad-hoc 2021 onward.
 
     Walks the year pages under the ex-ante and ad-hoc parent pages, downloads every file and extracts its text with
     pypdfium2 (and tesseract, with ``-a ocr=true``). Writes one JSONL row per file and control to ``files.json``, and
-    a per-control rollup to ``controls.json`` and ``controls.csv``. Saves the PDFs and texts under ``files/``.
+    a per-control rollup to ``controls.json`` and ``controls.csv``. Saves the PDFs and texts under ``files/``, and the
+    controls' notices under ``ted/`` and ``bzp/``.
     """
 
     name = "poland_uzp_wyniki_kontroli"
@@ -644,6 +652,7 @@ class PolandUzpWynikiKontroli(BaseSpider):
         self.ocr = ocr.lower() in {"true", "1", "yes"}
         self.queued = 0
         self.rows = []
+        self.notices = set()
 
     async def start(self):
         for kind, url in self.start_urls_by_kind.items():
@@ -688,6 +697,7 @@ class PolandUzpWynikiKontroli(BaseSpider):
 
         flat = flatten(text)
         fields = parse_text(flat, header and flatten(header)) if text_status != "empty" else EMPTY_FIELDS
+        await self.save_notices(fields["notice_ids"])
 
         ids = control_ids(title, year) or control_ids(filename, year)
         if not ids:
@@ -709,6 +719,31 @@ class PolandUzpWynikiKontroli(BaseSpider):
             }
             self.rows.append(row)
             yield row
+
+    async def save_notices(self, notices):
+        """Save each notice's TED XML, or its e-Zamówienia Board/Search hits and HTML, unless saved already."""
+        directory = Path(self.settings["FILES_STORE"], self.name, self.crawl_directory)
+        for notice in notices:
+            if notice in self.notices or not (path := notice_path(directory, notice)) or path.exists():
+                continue
+            self.notices.add(notice)
+            if path.suffix == ".xml":
+                xml, error = await self.ted_notice_xml(path.stem, {})
+                if xml:
+                    write_bytes(path, xml.encode())
+                else:
+                    self.logger.warning("%s: %s", notice, error or "TED notice XML unavailable")
+                continue
+            hits = await self.board_search({"NoticeNumber": notice})
+            if hits is None:
+                self.logger.warning("%s: Board/Search failed", notice)
+                continue
+            if hit := bzp_notice_hit(hits, notice):
+                response = await self.fetch(self.NOTICE_HTML_URL.format(n=quote(hit["noticeNumber"], safe="")))
+                if response.status == HTTPStatus.OK:
+                    write_bytes(path.with_suffix(".html"), response.body)
+            # Written last, as its existence means the notice is saved.
+            write_bytes(path, json.dumps(hits, ensure_ascii=False).encode())
 
     def extract_one(self, *args):
         """Run extract() for one file at a time."""
@@ -743,6 +778,8 @@ class PolandUzpWynikiKontroli(BaseSpider):
 def write_controls(directory, rows):
     """Write the per-control rollup of the file rows to ``controls.json`` and ``controls.csv``, and return it."""
     controls = rollup(rows)
+    for control in controls:
+        control.update(notice_fields(directory, control))
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "controls.json").open("w", encoding="utf-8") as f:
         f.writelines(json.dumps(control, ensure_ascii=False) + "\n" for control in controls)
