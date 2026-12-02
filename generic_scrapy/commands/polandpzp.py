@@ -35,6 +35,76 @@ PKT_RANGE_RE = re.compile(r"^\s*(\d+)\s*" + DASHES + r"\s*(\d+)\s*$")
 PKT_LIST_SPLIT_RE = re.compile(r"\s*,\s*|\s+i\s+")
 
 
+# The dimensions of the OPZ-quality cross-tab, matched by _matches_dimension().
+DIMENSIONS = (
+    "correctness",
+    "completeness",
+    "clarity",
+    "internal_consistency",
+    "verifiability",
+    "proportionality",
+    "competition_neutrality",
+    "formal_completeness",
+)
+
+# Custom-development / programming sub-prefixes within div 72 — co-codes that signal the
+# tender is custom software development rather than packaged-software procurement. Used to
+# narrow the 48_simple subset (which would otherwise include 48xxxxxx + 72-programming
+# integration projects). 7226 as a whole is mostly support/install/maintenance; only 72262
+# (Software development services) is the custom-dev outlier within that cluster.
+HARD_72_PREFIXES = ("7223", "7224", "72211", "72212", "72243", "72262")
+
+# 2-digit CPV division labels. Used as the second column of cpv_division_by_dimension.csv;
+# joined.json only stores 8-digit labels, so the division labels are kept here statically.
+CPV_DIVISION_LABELS = {
+    "03": "Agriculture, farming, fishing, forestry",
+    "09": "Petroleum, fuel, electricity",
+    "14": "Mining, basic metals",
+    "15": "Food, beverages, tobacco",
+    "16": "Agricultural machinery",
+    "18": "Clothing, footwear, luggage",
+    "19": "Leather, textile fabrics",
+    "22": "Printed matter, paper",
+    "24": "Chemical products",
+    "30": "Office, computing machinery & equipment",
+    "31": "Electrical machinery & apparatus",
+    "32": "Radio, TV, communications",
+    "33": "Medical equipment, pharmaceuticals",
+    "34": "Transport equipment",
+    "35": "Security, fire-fighting equipment",
+    "37": "Musical instruments, sport, games",
+    "38": "Laboratory, optical, precision instruments",
+    "39": "Furniture, household, cleaning products",
+    "41": "Collected & purified water",
+    "42": "Industrial machinery",
+    "43": "Mining/quarrying/construction machinery",
+    "44": "Construction structures & materials",
+    "45": "Construction works",
+    "48": "Software, information systems",
+    "50": "Repair & maintenance services",
+    "51": "Installation services",
+    "55": "Hotel, restaurant, retail services",
+    "60": "Transport services",
+    "63": "Supporting transport services",
+    "64": "Postal & telecom services",
+    "65": "Public utilities",
+    "66": "Financial & insurance services",
+    "70": "Real estate services",
+    "71": "Architectural, engineering, technical services",
+    "72": "IT services",
+    "73": "Research & development",
+    "75": "Administration, defence, social security",
+    "76": "Oil/gas-related services",
+    "77": "Agricultural, horticultural services",
+    "79": "Business services (legal, marketing, security…)",
+    "80": "Education & training services",
+    "85": "Health & social work services",
+    "90": "Sewage, refuse, cleaning, environmental",
+    "92": "Recreational, cultural, sporting",
+    "98": "Other community, social, personal services",
+}
+
+
 def _expand_pkt(pkt):
     """
     Yield every pkt value referenced by ``pkt``.
@@ -293,18 +363,6 @@ def _aggregate_cpv(path):
 # OPZ-description non-discrimination of art. 99 ust. 2/4/5/6. Bare art. 16 (no pkt) is
 # ambiguous across all three principles. Keeping art. 16 out trades recall for per-record
 # signal strength.
-DIMENSIONS = (
-    "correctness",
-    "completeness",
-    "clarity",
-    "internal_consistency",
-    "verifiability",
-    "proportionality",
-    "competition_neutrality",
-    "formal_completeness",
-)
-
-
 def _matches_dimension(subs, dim):
     art99_1 = ("99", "1") in subs
     if dim == "correctness":
@@ -345,14 +403,6 @@ def _parse_to_subs(texts):
     return out
 
 
-# Custom-development / programming sub-prefixes within div 72 — co-codes that signal the
-# tender is custom software development rather than packaged-software procurement. Used to
-# narrow the 48_simple subset (which would otherwise include 48xxxxxx + 72-programming
-# integration projects). 7226 as a whole is mostly support/install/maintenance; only 72262
-# (Software development services) is the custom-dev outlier within that cluster.
-HARD_72_PREFIXES = ("7223", "7224", "72211", "72212", "72243", "72262")
-
-
 def _has_specific_in_div(codes, div):
     return any(c.startswith(div) and c != f"{div}000000" for c in codes)
 
@@ -375,57 +425,6 @@ SIMPLE_SUBSETS = (
     ("72_simple", "IT services — non-programming (excl. 722, bare-only)", _is_72_simple),
     ("33_simple", "Medical equipment, pharma — non-equipment (excl. 331, bare-only)", _is_33_simple),
 )
-
-
-# 2-digit CPV division labels. Used as the second column of cpv_division_by_dimension.csv;
-# joined.json only stores 8-digit labels, so the division labels are kept here statically.
-CPV_DIVISION_LABELS = {
-    "03": "Agriculture, farming, fishing, forestry",
-    "09": "Petroleum, fuel, electricity",
-    "14": "Mining, basic metals",
-    "15": "Food, beverages, tobacco",
-    "16": "Agricultural machinery",
-    "18": "Clothing, footwear, luggage",
-    "19": "Leather, textile fabrics",
-    "22": "Printed matter, paper",
-    "24": "Chemical products",
-    "30": "Office, computing machinery & equipment",
-    "31": "Electrical machinery & apparatus",
-    "32": "Radio, TV, communications",
-    "33": "Medical equipment, pharmaceuticals",
-    "34": "Transport equipment",
-    "35": "Security, fire-fighting equipment",
-    "37": "Musical instruments, sport, games",
-    "38": "Laboratory, optical, precision instruments",
-    "39": "Furniture, household, cleaning products",
-    "41": "Collected & purified water",
-    "42": "Industrial machinery",
-    "43": "Mining/quarrying/construction machinery",
-    "44": "Construction structures & materials",
-    "45": "Construction works",
-    "48": "Software, information systems",
-    "50": "Repair & maintenance services",
-    "51": "Installation services",
-    "55": "Hotel, restaurant, retail services",
-    "60": "Transport services",
-    "63": "Supporting transport services",
-    "64": "Postal & telecom services",
-    "65": "Public utilities",
-    "66": "Financial & insurance services",
-    "70": "Real estate services",
-    "71": "Architectural, engineering, technical services",
-    "72": "IT services",
-    "73": "Research & development",
-    "75": "Administration, defence, social security",
-    "76": "Oil/gas-related services",
-    "77": "Agricultural, horticultural services",
-    "79": "Business services (legal, marketing, security…)",
-    "80": "Education & training services",
-    "85": "Health & social work services",
-    "90": "Sewage, refuse, cleaning, environmental",
-    "92": "Recreational, cultural, sporting",
-    "98": "Other community, social, personal services",
-}
 
 
 def _write_cpv_division_by_dimension(out_path, kio_crawl, uzp_crawl, cpv_joined_path):

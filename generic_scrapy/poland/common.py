@@ -90,14 +90,6 @@ BUYER_STOPWORDS = {"spolka", "ograniczona", "odpowiedzialnoscia", "akcyjna", "th
 ZIP64_OFFSET = 0xFFFFFFFF
 
 
-def normalize_space(text):
-    return " ".join((text or "").split())
-
-
-def node_text(selector):
-    return normalize_space(" ".join(selector.xpath(".//text()").getall()))
-
-
 # A BZP notice's bid deadline: a notice of change's new term for item 8.1, or a contract notice's 8.1.
 BZP_DATE = r"(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)"
 BZP_CHANGED_DEADLINE_RE = re.compile(
@@ -107,12 +99,19 @@ BZP_DEADLINE_RE = re.compile(rf"8\.1\.?\)\s*Termin składania (ofert|wniosków)[
 # A deadline is for tenders (offers) or, in a procedure with two stages, for requests to participate.
 DEADLINE_KINDS = {"ofert": "tenders", "wniosków": "requests"}
 
-
 # A pre-eForms TED corrigendum's new bid deadline, as printed in its PDF.
 TED_CORRIGENDUM_DEADLINE_RE = re.compile(
     r"Termin składania ofert[^:]*?Zamiast:.*?Powinno być: Data: (\d{2})/(\d{2})/(\d{4})"
     r"(?: Czas lokalny: (\d{2}:\d{2}))?"
 )
+
+
+def normalize_space(text):
+    return " ".join((text or "").split())
+
+
+def node_text(selector):
+    return normalize_space(" ".join(selector.xpath(".//text()").getall()))
 
 
 def bzp_deadline(text):

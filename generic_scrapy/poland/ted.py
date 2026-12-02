@@ -71,6 +71,18 @@ DESCRIBED_DEADLINE_RE = re.compile(
 )
 
 
+# Pre-eForms procedure types whose notices give the deadline for requests to participate.
+TWO_STAGE_PROCEDURES = (
+    "PT_RESTRICTED",
+    "PT_ACCELERATED_RESTRICTED",
+    "PT_NEGOTIATED_WITH_PRIOR_CALL",
+    "PT_COMPETITIVE_NEGOTIATION",
+    "PT_ACCELERATED_NEGOTIATED",
+    "PT_COMPETITIVE_DIALOGUE",
+    "PT_INNOVATION_PARTNERSHIP",
+)
+
+
 class TEDMixin:
     """
     Resolve notices with the TED Search API and notice XML, for the Poland spider.
@@ -407,18 +419,6 @@ def ted_datetime(value):
     if value and value.utcoffset() in POLISH_OFFSETS and value.utcoffset() != value.replace(tzinfo=WARSAW).utcoffset():
         return value.replace(tzinfo=WARSAW)
     return value
-
-
-# Pre-eForms procedure types whose notices give the deadline for requests to participate.
-TWO_STAGE_PROCEDURES = (
-    "PT_RESTRICTED",
-    "PT_ACCELERATED_RESTRICTED",
-    "PT_NEGOTIATED_WITH_PRIOR_CALL",
-    "PT_COMPETITIVE_NEGOTIATION",
-    "PT_ACCELERATED_NEGOTIATED",
-    "PT_COMPETITIVE_DIALOGUE",
-    "PT_INNOVATION_PARTNERSHIP",
-)
 
 
 def ted_xml_deadline(xml):

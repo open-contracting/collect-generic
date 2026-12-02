@@ -27,6 +27,14 @@ TED_PUBLICATION_PARTS_RE = re.compile(r"(\d{4})/S \d+-(\d+)")
 EFORMS_RE = re.compile(r"\d+-20\d\d")
 
 
+CPV_RE = re.compile(r"(\d{8})(?:-\d)?\s*(?:\(([^)]*)\))?")
+
+CITATION_RE = re.compile(
+    r"art\.\s*(\d+[a-z]?)(?:\s*ust\.?\s*(\d+[a-z]?))?(?:\s*pkt\.?\s*(\d+[a-z]?))?",
+    re.IGNORECASE,
+)
+
+
 class PolandCpv(BaseSpider):
     """
     Join KIO rulings and UZP findings to their procurement CPV codes.
@@ -403,9 +411,6 @@ def _extract_first_pages(body):
     return "\n".join(pdf_text(body, PDF_MAX_PAGES))
 
 
-CPV_RE = re.compile(r"(\d{8})(?:-\d)?\s*(?:\(([^)]*)\))?")
-
-
 def _parse_cpv(cpv_string):
     """
     Parse a Board/Search ``cpvCode`` string into a list of ``{code, label}`` dicts.
@@ -434,12 +439,6 @@ def _ted_publication_number(ted_raw):
     if EFORMS_RE.fullmatch(ted_raw or ""):
         return ted_raw
     return None
-
-
-CITATION_RE = re.compile(
-    r"art\.\s*(\d+[a-z]?)(?:\s*ust\.?\s*(\d+[a-z]?))?(?:\s*pkt\.?\s*(\d+[a-z]?))?",
-    re.IGNORECASE,
-)
 
 
 def _parse_article_filters(spec):

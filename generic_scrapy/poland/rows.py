@@ -23,10 +23,8 @@ from generic_scrapy.poland.ted import ted_xml_open
 
 RESTRICTED_REASON = "the notice restricts the procurement documents, which the platform's public page may not list"
 
-
 # The start of an e-Zamówienia attachment's file name, its document's objectId.
 EZAMOWIENIA_DOCUMENT_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:_\d+)?__")
-
 
 PRIORITY_GROUPS = [
     ("cn_test", lambda row: row.get("cn_split") == "test"),
@@ -36,13 +34,14 @@ PRIORITY_GROUPS = [
     ("cn_aux", lambda row: row.get("cn_split") == "aux"),
 ]
 
-
 GROUP_ORDER = {name: i for i, (name, _) in enumerate(PRIORITY_GROUPS)}
-
 
 # "; ", or a space before another notice number ("107357-2024 234846-2024", "2022/BZP 00524843 2022/BZP 00484450"),
 # not the space inside one ("2022/BZP 00524843", "2023/S 163-514701").
 NOTICE_SEPARATOR_RE = re.compile(r";\s*|(?<!/S)\s+(?=\d+-\d{4}\b|\d{4}/(?:S|BZP)\b)")
+
+# Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
+EARLY_DAYS = 3
 
 
 def first_appeal_at(documents):
@@ -335,10 +334,6 @@ def first_notice_deadline(documents, notice_ids):
     if not days:
         return None
     return min(parse_datetime(d["bid_deadline"]) for d in contract if (d.get("published_at") or "")[:10] == min(days))
-
-
-# Days a file can be dated before its procedure's first notice (buyers upload documents the day before it's published).
-EARLY_DAYS = 3
 
 
 def date_discrepancies(row):
