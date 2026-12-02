@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-29"
+__generated_at__ = "2026-12-01"
 
 import collections
 import contextlib
@@ -354,7 +354,7 @@ class PolandManual(ScrapyCommand):
         )
 
     def run(self, args, opts):
-        changes = bool(opts.missing) or opts.unavailable_note is not None
+        changes = bool(opts.missing or opts.notes) or opts.unavailable_note is not None
         if len(args) == 3 and args[0] == "add":  # noqa: PLR2004
             self.add(args[1], Path(args[2]), opts)
         elif len(args) >= 3 and args[0] == "fill" and (args[3:] or changes):  # noqa: PLR2004
