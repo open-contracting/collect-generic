@@ -1,5 +1,9 @@
 """Classify a procedure's documents by their names: titles, file names and folders."""
 
+__review_status__ = "unreviewed"
+__generated_by__ = "claude-code/claude-opus-5-5"
+__generated_at__ = "2026-11-30"
+
 import re
 import unicodedata
 from pathlib import Path

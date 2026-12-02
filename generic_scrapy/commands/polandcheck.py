@@ -1,3 +1,7 @@
+__review_status__ = "unreviewed"
+__generated_by__ = "claude-code/claude-opus-5-5"
+__generated_at__ = "2026-11-29"
+
 import datetime as dt
 import hashlib
 import json
