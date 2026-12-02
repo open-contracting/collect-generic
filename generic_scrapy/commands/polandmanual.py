@@ -36,7 +36,7 @@ from generic_scrapy.poland.common import (
 )
 from generic_scrapy.poland.manual import read_rows, save_rows, store_directories
 from generic_scrapy.poland.names import file_role
-from generic_scrapy.spiders.poland import (
+from generic_scrapy.poland.rows import (
     NOTICE_SEPARATOR_RE,
     PRIORITY_GROUPS,
     files,

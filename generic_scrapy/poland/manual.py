@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from generic_scrapy.poland.common import require_store, write_manifest
-from generic_scrapy.spiders.poland import GROUP_ORDER, date_discrepancies
+from generic_scrapy.poland.rows import GROUP_ORDER, date_discrepancies
 
 COPIED_FILES = ("manifest.json", "coverage.json")
 
