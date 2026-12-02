@@ -54,7 +54,7 @@ ARCHIVE_PART_RE = re.compile(r"\.(?:z\d{2}|zip(?:\.\d{3})?|7z(?:\.\d{3})?)$", re
 PART_NUMBER_RE = re.compile(r"\.(?:z\d{2}|(?:zip|7z)\.\d{3})$", re.IGNORECASE)
 # OCR can read the S of an OJ S number as "$" or "5".
 NOTICE_RE = re.compile(
-    r"20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/[S$5] \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
+    r"20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
     r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
 )
 # Each form of notice number, and its normalised form.
@@ -66,12 +66,12 @@ NOTICE_PATTERNS = (
     ),
     # TED eForms after its OJ S issue, e.g. "2023/S 237-00747046-2023-PL"
     (
-        re.compile(r"\d{4}\s*/\s*[S$5]\s*\d+\s*[-\u2013]\s*(\d{8})\s*[-\u2013]\s*(20\d\d)"),
+        re.compile(r"\d{4}\s*/\s*(?:S\$|[S$5])\s*\d+\s*[-\u2013]\s*(\d{8})\s*[-\u2013]\s*(20\d\d)"),
         lambda m: f"{int(m[1])}-{m[2]}",
     ),
     # TED OJ S, e.g. "2023/S 055-162109".
     (
-        re.compile(r"(\d{4})\s*/\s*[S$5]\s*(\d+)\s*[-\u2013]\s*(\d+)"),
+        re.compile(r"(\d{4})\s*/\s*(?:S\$|[S$5])\s*(\d+)\s*[-\u2013]\s*(\d+)"),
         lambda m: f"{m[1]}/S {int(m[2]):03d}-{int(m[3]):06d}",
     ),
     # Pre-2021 BZP, e.g. "589761-N-2020"

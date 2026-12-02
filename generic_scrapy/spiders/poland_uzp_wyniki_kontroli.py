@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-11-25"
+__generated_at__ = "2026-12-01"
 
 import csv
 import io
@@ -58,22 +58,38 @@ TEXT_KINDS = (
 
 # Header fields, matched against the first 8000 characters of the whitespace-normalised text.
 FIELDS = {
-    "authority": r"Zamawiaj\w+:\s*(.+?)\s+(?:ul\.|al\.|Al\.|Rodzaj|pl\.|\d{2}-\d{3})",
-    "contract_type": r"Rodzaj zamówienia:\s*(dostaw\w*|usług\w*|robot\w* budowlan\w*)",
+    # The label can lack its colon, or follow the buyer's name.
+    "authority": (
+        r"(?:Zamawiaj\w+:|przedmiotem kontroli:\s*+(?:Zamawiaj\w++:?+)?+)\s*+((?:(?!Zamawiaj\w+:).)+?)"
+        r"\s+(?:ul\.|al\.|Al\.|Aleje|Rodzaj|pl\.|Pl\.|\S+ \d+\S*,? \d{2}\s*-\s*\d{3}|\d{2}-\d{3})"
+    ),
+    # "budowalne" is a common typo.
+    "contract_type": r"Rodzaj zamówienia:\s*((?i:dostaw\w*|usług\w*|robot\w* bud\w*))",
     "subject": r"Przedmiot zamówienia:\s*(.+?)\s+(?:Tryb|Rodzaj procedury|Data wszcz)",
-    "procedure_type": r"Tryb (?:postępowania|udzielenia zamówienia):\s*(.+?)\s+(?:Data|Dat |Numer|Wartość)",
-    "procedure_start": r"Dat\w* wszczęcia\s*postępowania:\s*(\d{1,2}[.\s]\d{1,2}[.\s]\d{4})",
-    "notice": r"Numer\w* ogłosze\w*(?: o zamówieniu)?:\s*(.+?)\s+(?:Wartość|Środki|telefon|Szacunkowa)",
+    "procedure_type": (
+        r"Tryb (?:postępowania|udzielenia zamówienia):\s*(.+?)\s+(?:\d\s+)?(?:Data|Dat |Numer|Wartość|telefon)"
+    ),
+    # The label can be split around its value by the layout.
+    "procedure_start": r"Dat\w* wszczęcia\s*(?:postępowania:\s*)?(\d{1,2}[.\s]\d{1,2}[.\s]\d{4})",
+    # The label can be "Numer ogłoszenia o zamiarze zawarcia umowy", or split around its value by the layout. A page
+    # number can precede the letterhead.
+    "notice": (
+        r"Numer\w* ogłosze\w*(?: o (?:zamówieniu|zamiarze[^:]{0,30}))?:\s*(.+?)"
+        r"\s+(?:\d\s+)?(?:Wartość|Środki|telefon|Szacunkowa|Tryb)"
+        r"|Numer\w* ogłosze\w*(?: o)? (brak|.{0,60}?\d) (?:o )?(?:zamówieniu|zamiarze zawarcia umowy):"
+    ),
     "value": r"Wartość zamówienia:\s*([\d\s.,]+ ?(?:zł|PLN))",
     "result_date": r"Warszawa,\s*(?:dnia\s*)?(\d{1,2}[.\s]\w+[.\s]\d{4})",
 }
 FIELDS = {key: re.compile(pattern) for key, pattern in FIELDS.items()}
 # A label that can follow a field's label, in a header table read column by column (all labels, then all values).
 LABEL_RE = re.compile(r"(?:Rodzaj|Przedmiot|Tryb|Data|Dat |Numer|Wartość|Środki|Zamawiaj|Wszczęcie)[^:]{0,40}:")
-HEADER_RE = re.compile(r"Zamawiaj\w+:\s*(?!Rodzaj|Przedmiot|Tryb|Data)\S")
+# The label can lack its colon after the section's heading.
+HEADER_RE = re.compile(r"(?:Zamawiaj\w+:\s*|przedmiotem kontroli:\s*Zamawiaj\w+\s+)(?!Rodzaj|Przedmiot|Tryb|Data)\S")
 COLUMN_LABELS = (
     r"(?:Rodzaj zamówienia|Rodzaj procedury|Przedmiot zamówienia|Tryb (?:postępowania|udzielenia zamówienia)"
-    r"|Data wszczęcia postępowania|Numer\w* ogłosze\w*(?: o zamówieniu)?|Wartość zamówienia|Środki UE):"
+    r"|Data wszczęcia postępowania|Numer\w* ogłosze\w*(?: o (?:zamówieniu|zamiarze zawarcia umowy))?"
+    r"|Wartość zamówienia|Środki UE):"
 )
 COLUMNS_RE = re.compile(
     rf"Zamawiaj\w+:?\s*((?:{COLUMN_LABELS}\s*)+)(.*?)\s*(?:telefon|Adres e-mail|2\.\s*Informacja|$)"
@@ -83,6 +99,7 @@ STREET_RE = re.compile(r"(.+?)\s+(?:ul\.|al\.|Al\.|pl\.|Pl\.|PI\.|\S+ \d+\S*,? \
 POSTCODE_RE = re.compile(r"\d{2}\s*-\s*\d{3}")
 CONTRACT_TYPE_RE = re.compile(r"\b(dostaw\w*|usług\w*|robot\w* bud\w*)", re.IGNORECASE)
 SECTOR_RE = re.compile(r"^\W*z\w*ówienie (?:klasyczne|sektorowe)\W*", re.IGNORECASE)
+NOTICE_NONE_RE = re.compile(r"\bbrak\b")
 DATE_RE = re.compile(r"\d{1,2}[.\s]\d{1,2}[.\s]\d{4}")
 VALUE_RE = re.compile(r"\d[\d\s.,]*\d\s*zł")
 PROCEDURE_RE = re.compile(
@@ -404,6 +421,12 @@ def columns(head):
         fields["procedure_type"] = rest[procedure.start() : min(after) if after else None]
     if date:
         fields["procedure_start"] = date[0]
+    # The notice's value is its numbers, or "brak" (none). Its label would otherwise match the first value.
+    if "Numer" in match[1]:
+        if numbers := list(NOTICE_RE.finditer(rest)):
+            fields["notice"] = rest[numbers[0].start() : numbers[-1].end()]
+        elif none := NOTICE_NONE_RE.search(rest):
+            fields["notice"] = none[0]
     # The value follows the date and the notice numbers, whose digits would otherwise run into it.
     cut = max([0, *([date.end()] if date else []), *(m.end() for m in NOTICE_RE.finditer(rest))])
     if value := VALUE_RE.search(rest, cut):
@@ -424,8 +447,9 @@ def header_fields(head):
             # In a header read column by column, the first match can be the next label. Later matches past the header
             # are in the body.
             matches = [m for i, m in enumerate(pattern.finditer(head)) if not i or m.start() < end]
-            match = next((m for m in matches if not LABEL_RE.match(m[1])), None)
-            fields[key] = " ".join(match[1].split())[:300] if match else None
+            # A pattern with alternatives captures the value in the matching one's group.
+            match = next((m for m in matches if not LABEL_RE.match(m[m.lastindex])), None)
+            fields[key] = " ".join(match[match.lastindex].split())[:300] if match else None
     return {key: fields[key] for key in FIELDS}
 
 
@@ -550,22 +574,31 @@ def cached_ocr(name, body, function):
     return text
 
 
+def header_count(text):
+    """Return the number of header fields read from the text."""
+    return sum(value is not None for value in header_fields(flatten(text)[:8000]).values())
+
+
 def header_text(uuid, body, text, *, ocr):
     """
     Return the text to read a result's header table from: ``text``, else the text layer in reading order, else the OCR.
 
-    Reading order keeps a table's rows together, but splits a label that wraps from its colon.
+    Reading order keeps a table's rows together, but splits a label that wraps from its colon. It's preferred if it
+    gives more fields, as when the text layer has the values before their labels.
     """
-    if has_header(text):
+    found = header_count(text) if has_header(text) else -1
+    if found == len(FIELDS):
         return text
     try:
         pdf = pypdfium2.PdfDocument(body)
     except pypdfium2.PdfiumError:
-        return None
+        return text if found >= 0 else None
     try:
         ordered = "\n".join(page_lines(pdf[i]) for i in range(len(pdf)))
     finally:
         pdf.close()
+    if found >= 0 and (not has_header(ordered) or header_count(ordered) <= found):
+        return text
     if has_header(ordered):
         return ordered
     if ocr and has_header(header := cached_ocr(f"{uuid}.header", body, ocr_header)):
