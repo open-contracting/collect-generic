@@ -414,7 +414,8 @@ def save_file(directory, path, body, suffix=None):
 
 def size_tolerance(text, base):
     """Return half the step of a displayed size like ``0.17 MB``, in bytes: how far a file's size can be from it."""
-    if match := re.search(r"[\d,]+(?:[.,](\d+))?\s*(B|KB|MB|GB)\b", text or "", re.IGNORECASE):
+    # A comma is a decimal point, as in parse_size().
+    if match := re.search(r"\d+(?:[.,](\d+))?\s*(B|KB|MB|GB)\b", text or "", re.IGNORECASE):
         decimals = len(match.group(1) or "")
         return base ** ["B", "KB", "MB", "GB"].index(match.group(2).upper()) * 10**-decimals / 2 + 1
     return None
