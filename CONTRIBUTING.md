@@ -21,6 +21,10 @@ The code that decides values from what was fetched can be wrong without failing:
 
 The README's sections on each spider's output and on each command describe what this code is meant to do.
 
+## Tests
+
+Run `pytest` (or `coverage run -m pytest` and `coverage report`). The tests cover functions that take and return plain data: `poland/names.py`, `poland/rows.py`, `poland/notices.py`, `poland/common.py`'s parsers, and the `poland_uzp_wyniki_kontroli` spider's header parsing and rollup. When you change one of them, add a case for what changed, ideally from the text or row that prompted it.
+
 ## Keeping it separate
 
 - Put logic that decides a row's or a document's values in `generic_scrapy/poland/` (in `rows.py`, if it's about a row), not in a spider, so that the spider only collects.

@@ -27,6 +27,15 @@ ignore-variadic-names = true
 [tool.ruff.lint.per-file-ignores]
 "*/settings.py" = ["ERA001"]  # commented-out code
 "*/log_formatter.py" = ["ARG002"]  # scrapy
+"tests/*" = ["S101"]  # assert
+
+[tool.coverage.run]
+source = ["generic_scrapy"]
+
+[tool.pytest.ini_options]
+addopts = "-W error"
+# data/ can link to a large store.
+testpaths = ["tests"]
 
 [tool.scrapy-lint.per-file-ignores]
 "generic_scrapy/settings.py" = [
