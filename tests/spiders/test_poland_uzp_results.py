@@ -74,15 +74,25 @@ def test_outcome(flat, expected):
             "stwierdza naruszenie art. 610 ust. 1 ustawy oraz art. 109 ust. 1 pkt 4 ustawy Pzp",
             ["art. 109 ust. 1 pkt 4"],
         ),
-        pytest.param(
+        # A range with spaces around its dash.
+        (
             "stwierdza naruszenie art. 16 ust. 1 w zw. z art. 99 ust. 4 – 6 ustawy Pzp",
             ["art. 16 ust. 1", "art. 99 ust. 4", "art. 99 ust. 5", "art. 99 ust. 6"],
-            marks=pytest.mark.xfail(strict=True, reason="a range with spaces around its dash reads as its start"),
         ),
-        pytest.param(
+        # A paragraph with a letter, and a paragraph joined to "i".
+        (
+            "stwierdza naruszenie art. 38 ust. 4a pkt 2 ustawy Pzp2004 oraz art. 325 ust. 1i 2 ustawy Pzp",
+            ["art. 38 ust. 4a pkt 2", "art. 325 ust. 1", "art. 325 ust. 2"],
+        ),
+        # An EU regulation's article.
+        (
+            "stwierdza naruszenie art. 109 ust. 1 pkt 1 ustawy Pzp oraz art. 5k rozporządzenia Rady (UE) nr 833/2014",
+            ["art. 109 ust. 1 pkt 1"],
+        ),
+        # An article with a letter (2004 Act).
+        (
             "stwierdzono naruszenie przepisów art. 5b pkt 2 w związku z art. 32 ust. 2 ustawy Pzp2004",
             ["art. 5b pkt 2", "art. 32 ust. 2"],
-            marks=pytest.mark.xfail(strict=True, reason="an article's letter and the point after it are dropped"),
         ),
     ],
 )
@@ -136,6 +146,8 @@ def test_value_fields_whole():
     [
         ("Wartość zamówienia: 2.553.183,04 zł Środki UE: Nie", ("2553183.04", None)),
         ("Wartość zamówienia: 47 644 844, 47 euro", (None, "47644844.47")),
+        # A thousands separator lost by OCR.
+        ("Wartość zamówienia: 432 751246,40 zł (tj. 97 168 862,58 euro)", (None, "97168862.58")),
         # A number without decimals or a currency isn't an amount.
         ("Wartość zamówienia: brak, rok 2024, 15 sztuk", (None, None)),
     ],
@@ -145,8 +157,8 @@ def test_value_fields_amounts(header, expected):
     assert (fields["value_pln"], fields["value_eur"]) == expected
 
 
-@pytest.mark.xfail(strict=True, reason="an amount without thousands separators isn't read")
 def test_value_fields_unseparated_amount():
+    # An amount without thousands separators.
     fields = value_fields(
         "Wartość zamówienia: 219 074 663,34 zł (tj. 49 190 466,88 euro), w tym wartość zamówień, o których mowa w "
         "art. 214 ust. 1 pkt 7 ustawy PZP - 50555691,54 zł (tj. 11 351 646,20 euro); Środki UE: Tak"

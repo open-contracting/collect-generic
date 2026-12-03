@@ -142,7 +142,12 @@ SECTION_2_RE = re.compile(r"(?:\d\.\s*)?Informacja o stwierdz(?:eniu|onych) naru
 # The end of the header, in which notice numbers are searched. Older layouts lack it.
 HEADER_END_RE = re.compile(r"2\.\s*Informacja o stwierdzeniu")
 # An amount, like "1.622.017.349,55 zł" or "47 644 844, 47 euro". Notice numbers can precede it.
-AMOUNT_RE = re.compile(r"(?<![\d.,])(\d{1,5}(?:([ .])\d{3}(?:\2\d{3})*)?(,\s?\d{2})?)(?![\d,])\s*(zł|PLN|euro|EUR)?")
+# An amount with decimals can lack thousands separators, like "50555691,54 zł", unless it follows digits and a space
+# (a separator lost by OCR, like "432 751246,40 zł").
+AMOUNT_RE = re.compile(
+    r"(?<![\d.,])((?:\d{1,5}(?:([ .])\d{3}(?:\2\d{3})*)?|(?<!\d\s)\d{6,12}(?=,\s?\d{2}))(,\s?\d{2})?)(?![\d,])"
+    r"\s*(zł|PLN|euro|EUR)?"
+)
 # The most characters between an amount in złoty and its equivalent in euro, like " (tj. ".
 MAX_EURO_GAP = 60
 VALUE_LABEL_RE = re.compile(r"Warto\w* zamówienia")
@@ -173,8 +178,13 @@ BREACH_CLOSE_RE = re.compile(
     r"UZASADNIENIE|Uzasadnienie|Pismem z dnia|Zamawiający wniósł|W zastrzeżeniach|Odnosząc się|POUCZENIE"
 )
 BREACH_MAX_LENGTH = 4000
+# An article or paragraph can have a letter, like "art. 5b" or "ust. 4a" (2004 Act). A range can have spaces around
+# its dash.
+# A letter followed by a number is "i" (and), as in "ust. 1i 2".
+RANGE = r"\d+(?:[a-z](?!\s*\d))?(?:\s*[\-\u2013]\s*\d+)?"
 CITE_RE = re.compile(
-    r"art\.\s*(\d+)((?:\s*(?:ust\.|pkt|lit\.)\s*[\w\-\u2013]+(?:\s*(?:i|oraz|,)\s*(?:ust\.\s*)?[\d\-\u2013]+)*)*)",
+    rf"art\.\s*(\d+(?:[a-z](?![a-ząćęłńóśźż]))?)"
+    rf"((?:\s*(?:ust\.|pkt|lit\.)\s*(?:{RANGE}|\w+)(?:\s*(?:i|oraz|,)\s*(?:ust\.\s*)?{RANGE})*)*)",
     re.IGNORECASE,
 )
 # A citation preceded by one of these describes the breach rather than being the breached article.
@@ -188,7 +198,7 @@ OTHER_STATUTE_RE = re.compile(
     r"|ustawy o (?:szczególnych|zwalczaniu)|u\.?\s?z\.?\s?n\.?\s?k|rozporządzenia|Kodeksu|k\.?\s?c\b)",
     re.IGNORECASE,
 )
-UST_RE = re.compile(r"ust\.\s*([\d\-\u2013]+(?:\s*(?:i|oraz|,)\s*(?:ust\.\s*)?[\d\-\u2013]+)*)")
+UST_RE = re.compile(rf"ust\.\s*({RANGE}(?:\s*(?:i|oraz|,)\s*(?:ust\.\s*)?{RANGE})*)")
 PKT_RE = re.compile(r"pkt\s*(\d+)")
 LAW_2004_RE = re.compile(r"29 stycznia 2004|Pzp\s*2004|ustawy z 2004")
 
@@ -302,7 +312,7 @@ def expand(numbers):
         part = raw.replace("ust.", "").strip()
         if match := re.match(r"(\d+)\s*[\-\u2013]\s*(\d+)$", part):
             out.extend(str(i) for i in range(int(match[1]), int(match[2]) + 1))
-        elif re.match(r"\d+$", part):
+        elif re.match(r"\d+[a-z]?$", part):
             out.append(part)
     return out
 
@@ -320,8 +330,8 @@ def breached_articles(statement):
     for match in CITE_RE.finditer(statement):
         if REFERENCE_RE.search(statement[max(0, match.start() - 40) : match.start()]):
             continue
-        article = int(match[1])
-        if article in CONTROL_ARTICLES or OTHER_STATUTE_RE.match(statement, match.end()):
+        article = match[1]
+        if int(re.sub(r"\D", "", article)) in CONTROL_ARTICLES or OTHER_STATUTE_RE.match(statement, match.end()):
             continue
         tail = match[2] or ""
         ust = UST_RE.search(tail)
