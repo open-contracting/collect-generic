@@ -574,8 +574,9 @@ class PolandManual(ScrapyCommand):
 
             missing = collections.defaultdict(list)
             for d in row["documents"]:
-                if not d.get("path") and not notice(d) and d.get("file_name"):
-                    missing[nfc(d["file_name"])].append(d)
+                # A link to a web page has no file name: match it by its title, with --alias.
+                if not d.get("path") and not notice(d) and (name := d.get("file_name") or d.get("title")):
+                    missing[nfc(name)].append(d)
             errors, writes, touched, taken = [], [], [], set()
             for item in received:
                 name = item.parts[0]
