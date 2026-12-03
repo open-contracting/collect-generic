@@ -23,7 +23,7 @@ The README's sections on each spider's output and on each command describe what 
 
 ## Tests
 
-Run `pytest` (or `coverage run -m pytest` and `coverage report`). The tests cover functions that take and return plain data: `poland/names.py`, `poland/rows.py`, `poland/notices.py`, `poland/common.py`'s parsers, and the `poland_uzp_wyniki_kontroli` spider's header parsing and rollup. When you change one of them, add a case for what changed, ideally from the text or row that prompted it.
+Run `pytest` (or `coverage run -m pytest` and `coverage report`). The tests cover functions that take and return plain data: `poland/names.py`, `poland/rows.py`, `poland/notices.py`, `poland/common.py`'s parsers, the TED and BZP notice readers (with public notices in `tests/fixtures/`), and the `poland_uzp_wyniki_kontroli` spider's reading of a result's header, outcome, breached articles and value, and its rollup. When you change one of them, add a case for what changed, ideally from the text or row that prompted it. A known bug is a test marked `xfail(strict=True)`, so that fixing it fails the test until the mark is removed.
 
 ## Keeping it separate
 
