@@ -58,6 +58,22 @@ NOTICE_RE = re.compile(
     r"20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
     r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
 )
+# Months in the genitive, as in "1 pa\u017adziernika 2024".
+POLISH_MONTHS = (
+    "stycznia",
+    "lutego",
+    "marca",
+    "kwietnia",
+    "maja",
+    "czerwca",
+    "lipca",
+    "sierpnia",
+    "wrze\u015bnia",
+    "pa\u017adziernika",
+    "listopada",
+    "grudnia",
+)
+POLISH_DATE_RE = re.compile(rf"(\d{{1,2}})(?:[.\s](\d{{1,2}})[.\s]|\s+({'|'.join(POLISH_MONTHS)})\s+)(\d{{4}})")
 # Each form of notice number, and its normalised form.
 NOTICE_PATTERNS = (
     # BZP, e.g. "2024/BZP 00354990/01"
@@ -540,6 +556,17 @@ def reference_numbers(text):
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def polish_date(text):
+    """Return the date of a text like "1.10.2024" or "1 października 2024", or None if it isn't one or is invalid."""
+    if not text or not (match := POLISH_DATE_RE.fullmatch(text.strip())):
+        return None
+    month = int(match[2]) if match[2] else POLISH_MONTHS.index(match[3]) + 1
+    try:
+        return dt.date(int(match[4]), month, int(match[1]))
+    except ValueError:
+        return None
 
 
 def parse_notices(text):

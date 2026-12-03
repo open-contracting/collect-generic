@@ -7,6 +7,7 @@ import difflib
 import json
 import re
 
+from generic_scrapy.poland.common import POLISH_DATE_RE, polish_date
 from generic_scrapy.poland.ezamowienia import bzp_notice_hit, bzp_notice_summary
 from generic_scrapy.poland.ted import ted_publication_number, ted_xml_summary
 
@@ -14,6 +15,8 @@ BZP_NUMBER_RE = re.compile(r"\d{4}/BZP \d{8}(?:/\d{2})?")
 CONTRACT_NOTICE_FORMS = {"ContractNotice", "F02_2014", "F05_2014", "F21_2014", "F22_2014"}
 # A notice is another procedure's if neither its buyer nor its title is at least this similar to the control's.
 MIN_NOTICE_SIMILARITY = 0.5
+# The most days from a TED notice's dispatch to its publication, which can be a procedure's start.
+TED_PUBLICATION_DAYS = 5
 NOTICE_COLUMNS = [
     "notice_number",
     "notice_form",
@@ -52,9 +55,10 @@ def notice_fields(directory, control):
     """
     Return the ``notice_*`` columns: the values of the control's contract notice (else its first notice) as saved.
 
-    ``notice_date`` is a TED notice's dispatch date, or a BZP notice's publication date, either of which starts an open
-    procedure. ``notice_mismatch`` lists why the notice might be another procedure's: ``buyer`` if neither its buyer
-    nor its title is similar to the control's, and ``date`` if its date is over a day from ``procedure_start``.
+    ``notice_date`` is a TED notice's dispatch date, or a BZP notice's publication date. ``notice_mismatch`` lists why
+    the notice might be another procedure's: ``buyer`` if neither its buyer nor its title is similar to the control's,
+    and ``date`` if it's a contract notice whose date isn't within a day of ``procedure_start`` (or, for TED, of its
+    publication up to ``TED_PUBLICATION_DAYS`` later), as a contract notice starts an open procedure.
     """
     summaries = [(n, summary) for n in control["notice_ids"] if (summary := notice_summary(directory, n))]
     if not summaries:
@@ -64,13 +68,15 @@ def notice_fields(directory, control):
     ratios = [similarity(control[k], summary[k]) for k in ("authority", "subject") if control[k] and summary[k]]
     if ratios and max(ratios) < MIN_NOTICE_SIMILARITY:
         mismatch.append("buyer")
-    start = re.fullmatch(r"(\d{1,2})[.\s](\d{1,2})[.\s](\d{4})", control["procedure_start"] or "")
-    if start and summary["date"]:
-        try:
-            days = (dt.date(int(start[3]), int(start[2]), int(start[1])) - dt.date.fromisoformat(summary["date"])).days
-        except ValueError:  # an invalid date in the PDF
-            days = None
-        if days is None or abs(days) > 1:
+    if (
+        summary["form"] in CONTRACT_NOTICE_FORMS
+        and summary["date"]
+        and POLISH_DATE_RE.fullmatch((control["procedure_start"] or "").strip())
+    ):
+        # polish_date() is None for an invalid date in the PDF.
+        start = polish_date(control["procedure_start"])
+        latest = 1 + (TED_PUBLICATION_DAYS if ted_publication_number(number) else 0)
+        if not start or not -1 <= (start - dt.date.fromisoformat(summary["date"])).days <= latest:
             mismatch.append("date")
     return {
         "notice_number": number,

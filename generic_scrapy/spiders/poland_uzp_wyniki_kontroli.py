@@ -3,6 +3,7 @@ __generated_by__ = "claude-code/claude-opus-5-5"
 __generated_at__ = "2026-12-02"
 
 import csv
+import datetime as dt
 import io
 import json
 import logging
@@ -22,7 +23,14 @@ from scrapy.utils.project import data_path
 from twisted.internet.threads import deferToThread
 
 from generic_scrapy.base_spiders.base_spider import BaseSpider
-from generic_scrapy.poland.common import NOTICE_RE, FetchMixin, parse_notices, write_bytes
+from generic_scrapy.poland.common import (
+    NOTICE_RE,
+    POLISH_MONTHS,
+    FetchMixin,
+    parse_notices,
+    polish_date,
+    write_bytes,
+)
 from generic_scrapy.poland.ezamowienia import EZamowieniaMixin, bzp_notice_hit
 from generic_scrapy.poland.notices import NOTICE_COLUMNS, notice_fields, notice_path
 from generic_scrapy.poland.ted import TEDMixin
@@ -72,14 +80,17 @@ FIELDS = {
         r"(?:Zamawiaj\w+:|przedmiotem kontroli:\s*+(?:Zamawiaj\w++:?+)?+)\s*+((?:(?!Zamawiaj\w+:).)+?)"
         r"\s+(?:ul\.|al\.|Al\.|Aleje|Rodzaj|pl\.|Pl\.|\S+ \d+\S*,? \d{2}\s*-\s*\d{3}|\d{2}-\d{3})"
     ),
-    # "budowalne" is a common typo.
-    "contract_type": r"Rodzaj zamówienia:\s*((?i:dostaw\w*|usług\w*|robot\w* bud\w*))",
-    "subject": r"Przedmiot zamówienia:\s*(.+?)\s+(?:Tryb|Rodzaj procedury|Data wszcz)",
+    # "budowalne" is a common typo. The label can be letter-spaced.
+    "contract_type": r"Rodza ?j zamówienia:\s*((?i:dostaw\w*|usług\w*|robot\w* bud\w*))",
+    "subject": r"Przedmiot zamówienia:\s*(.+?)\s+(?:Tryb|Rodzaj procedury|Data wszcz|Wszczęci)",
     "procedure_type": (
         r"Tryb (?:postępowania|udzielenia zamówienia):\s*(.+?)\s+(?:\d\s+)?(?:Data|Dat |Numer|Wartość|telefon)"
     ),
-    # The label can be split around its value by the layout.
-    "procedure_start": r"Dat\w* wszczęcia\s*(?:postępowania:\s*)?(\d{1,2}[.\s]\d{1,2}[.\s]\d{4})",
+    # The label can be split around its value by the layout. The month can be a word.
+    "procedure_start": (
+        rf"(?:Dat\w* wszczęcia|Wszczęci\w*)\s*(?:postępowania:\s*)?"
+        rf"(\d{{1,2}}[.\s]\d{{1,2}}[.\s]\d{{4}}|\d{{1,2}} (?:{'|'.join(POLISH_MONTHS)}) \d{{4}})"
+    ),
     # The label can be "Numer ogłoszenia o zamiarze zawarcia umowy", or split around its value by the layout. A page
     # number can precede the letterhead.
     "notice": (
@@ -87,7 +98,8 @@ FIELDS = {
         r"\s+(?:\d\s+)?(?:Wartość|Środki|telefon|Szacunkowa|Tryb)"
         r"|Numer\w* ogłosze\w*(?: o)? (brak|.{0,60}?\d) (?:o )?(?:zamówieniu|zamiarze zawarcia umowy):"
     ),
-    "value": r"Wartość zamówienia:\s*([\d\s.,]+ ?(?:zł|PLN))",
+    # Words can precede the figure, as in "zamówienie udzielane jako część zamówienia o wartości 57 427 406,96 zł".
+    "value": r"Wartość zamówienia:[^\d:]{0,80}?(\d[\d\s.,]* ?(?:zł|PLN))",
     "result_date": r"Warszawa,\s*(?:dnia\s*)?(\d{1,2}[.\s]\w+[.\s]\d{4})",
 }
 FIELDS = {key: re.compile(pattern) for key, pattern in FIELDS.items()}
@@ -100,9 +112,12 @@ COLUMN_LABELS = (
     r"|Data wszczęcia postępowania|Numer\w* ogłosze\w*(?: o (?:zamówieniu|zamiarze zawarcia umowy))?"
     r"|Wartość zamówienia|Środki UE):"
 )
+# A stray quote can precede the labels.
 COLUMNS_RE = re.compile(
-    rf"Zamawiaj\w+:?\s*((?:{COLUMN_LABELS}\s*)+)(.*?)\s*(?:telefon|Adres e-mail|2\.\s*Informacja|$)"
+    rf"Zamawiaj\w+:?\s*[\"„”]?\s*((?:{COLUMN_LABELS}\s*)+)(.*?)\s*(?:telefon|Adres e-mail|2\.\s*Informacja|$)"
 )
+# A notice number split by its wrapping label, like "00773442- zamówieniu: 2023".
+SPLIT_NOTICE_RE = re.compile(r"\b(\d{5,8}\s*[-\u2013])\s*(\w+:)\s*(20\d\d)\b")
 # A buyer's name runs to its address: a street prefix, or a street, number and postcode.
 STREET_RE = re.compile(r"(.+?)\s+(?:ul\.|al\.|Al\.|pl\.|Pl\.|PI\.|\S+ \d+\S*,? \d{2}\s*-\s*\d{3})")
 POSTCODE_RE = re.compile(r"\d{2}\s*-\s*\d{3}")
@@ -117,6 +132,8 @@ PROCEDURE_RE = re.compile(
     re.IGNORECASE,
 )
 HEADER_OCR_DPI = 300
+# The most a character's left edge can differ from the previous one's, in points, for it to be drawn over it.
+OVERPRINT_TOLERANCE = 0.5
 HEADER_OCR_PAGES = 4
 
 # Section 2 of a result. Notice numbers are read from the header before it.
@@ -427,6 +444,9 @@ def columns(head):
     procedure, date, notice = PROCEDURE_RE.search(rest), DATE_RE.search(rest), NOTICE_RE.search(rest)
     if ends := [m.start() for m in (procedure, date, notice) if m]:
         fields["subject"] = rest[: min(ends)].strip(" _-—")
+    elif "Przedmiot" in match[1] and not re.search(r"Tryb|Data|Numer|Wartość", match[1]):
+        # The subject's is the last of the table's labels, so it runs to the table's end.
+        fields["subject"] = rest.strip(" _-—")
     if procedure:
         after = [m.start() for m in (date, notice, VALUE_RE.search(rest)) if m and m.start() > procedure.start()]
         fields["procedure_type"] = rest[procedure.start() : min(after) if after else None]
@@ -447,6 +467,7 @@ def columns(head):
 
 def header_fields(head):
     """Return the header table's fields, read in either order. Missing fields are ``None``."""
+    head = SPLIT_NOTICE_RE.sub(r"\1\3 \2", head)
     fields = {
         key: " ".join(value.split())[:300] or None
         for key, value in columns(head).items()
@@ -482,7 +503,9 @@ def parse_text(flat, header_flat=None):
             fields[key] = fields[key] or value
     # The label and number are often split by OCR or layout, so search the whole header.
     header = header_end(header_flat)
-    notices = NOTICE_RE.findall(header) + NOTICE_RE.findall(header_end(flat))
+    notices = [
+        n for text in (header, header_end(flat)) for n in NOTICE_RE.findall(SPLIT_NOTICE_RE.sub(r"\1\3 \2", text))
+    ]
     fields["notice_ids"] = sorted(parse_notices(" ; ".join(notices)))
     # The figures' labels were matched against the crawl's text, so prefer it.
     values = value_fields(header_end(flat))
@@ -558,6 +581,9 @@ def page_lines(page):
                 flush()
                 continue
             left, bottom, _, top = textpage.get_charbox(i, loose=True)
+            # A dash can be drawn over a letter, like "Đ" for "D".
+            if char in DASHES and current and abs(left - current[-1][1]) < OVERPRINT_TOLERANCE:
+                continue
             current.append((char, left, bottom, top))
         flush()
     finally:
@@ -820,7 +846,15 @@ def rollup(rows):
     priority = {"result": 0, "not_controlled": 1, "correction": 2, "objections_ruling": 3}
     controls = []
     for control_id, files in sorted(groups.items(), key=lambda item: sort_key(item[0])):
-        ordered = sorted(files, key=lambda row: priority.get(row["file_kind"], 9))
+        # A control in parts has one result per part: the first issued comes first. A text layer reads better than OCR.
+        ordered = sorted(
+            files,
+            key=lambda row: (
+                priority.get(row["file_kind"], 9),
+                row["text_status"] != "text",
+                polish_date(row["result_date"]) or dt.date.max,
+            ),
+        )
         control = {
             "control_id": control_id,
             "kind": files[0]["kind"],
