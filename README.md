@@ -348,6 +348,7 @@ It prints the row's folder, its files by role, how many were published after the
 
 - a file has no date in the notes (for example, a file that the notes don't list by its saved name): give one with `--date 'NAME=YYYY-MM-DD HH:MM'` (NAME is the file's name, or its path in the folder), or allow files without one with `--undated`;
 - the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID: give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
+- the files don't come from a platform, like the PPO's copies from its control files: give `--source` (like `--source ppo`), which becomes the row's `source` and its folder (`<control_id>/<source>/`), and keeps its `procedure_url`. Say where the files came from in `notes.txt`. For an e-Zamówienia row that lists the files, `fill` with `--folder` instead keeps their dates;
 - the control already has a manual row: a new collection of it replaces that row only with `--replace`;
 - the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.
 

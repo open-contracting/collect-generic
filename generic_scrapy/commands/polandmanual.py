@@ -317,6 +317,10 @@ class PolandManual(ScrapyCommand):
         group = parser.add_argument_group("add")
         group.add_argument("--control", help="The control ID, if not the folder's name or the zip's top folder")
         group.add_argument("--url", help="The procedure's URL, if not the notes' Source line")
+        group.add_argument(
+            "--source",
+            help="Where the files come from, if not a platform, like 'ppo': the row's source and folder name",
+        )
         group.add_argument("--procedure-id", help="The platform's procedure ID, if not in the URL ('' for none)")
         group.add_argument("--deadline", help="The bid deadline, 'YYYY-MM-DD HH:MM' in Polish time, if not the notes'")
         group.add_argument("--replace", action="store_true", help="Replace an existing manual row")
@@ -391,18 +395,21 @@ class PolandManual(ScrapyCommand):
             notes = f.read().decode("utf-8", "replace")
 
         url = opts.url or ((match := SOURCE_RE.search(notes)) and match.group(1).rstrip(";,)"))
-        if not url:
-            raise SystemExit("Set --url: the notes have no Source line")
+        if not url and not opts.source:
+            raise SystemExit("Set --url or --source: the notes have no Source line")
         deadline_text = opts.deadline or ((match := DEADLINE_RE.search(notes)) and match.group(1))
         if not deadline_text:
             raise SystemExit("Set --deadline: the notes have no Bid deadline line")
         deadline = parse_datetime(deadline_text)
-        procedure_id = opts.procedure_id
-        if procedure_id is None:
-            if not (match := PROCEDURE_ID_RE.search(url)):
-                raise SystemExit(f"Set --procedure-id: none in {url}")
-            procedure_id = match.group(1) or match.group(2)
-        folder = Path(control_id, *safe_parts(f"{host(url)}-{procedure_id}" if procedure_id else host(url)))
+        if opts.source:
+            folder = Path(control_id, *safe_parts(opts.source))
+        else:
+            procedure_id = opts.procedure_id
+            if procedure_id is None:
+                if not (match := PROCEDURE_ID_RE.search(url)):
+                    raise SystemExit(f"Set --procedure-id: none in {url}")
+                procedure_id = match.group(1) or match.group(2)
+            folder = Path(control_id, *safe_parts(f"{host(url)}-{procedure_id}" if procedure_id else host(url)))
 
         overrides, missing = name_dates(opts.date), name_dates(opts.missing)
         dates, unmatched = match_lines(received, downloaded_lines(notes))
@@ -486,7 +493,9 @@ class PolandManual(ScrapyCommand):
             if errors:
                 raise SystemExit("\n".join(errors))
 
-            if not ezamowienia:
+            if opts.source:
+                row["source"] = opts.source
+            elif not ezamowienia:
                 row["source"], row["procedure_url"] = f"platform:{host(url)}", url
             row["bid_deadline_final"] = deadline.isoformat()
             row["bid_deadline_original"] = row.get("bid_deadline_original") or row["bid_deadline_final"]
