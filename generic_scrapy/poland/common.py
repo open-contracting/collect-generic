@@ -53,9 +53,10 @@ NUMBERED_PART_RE = re.compile(r"\.zip\.(\d{3})$", re.IGNORECASE)
 # Any split archive's part or entry point (7z sets too), and a numbered part.
 ARCHIVE_PART_RE = re.compile(r"\.(?:z\d{2}|zip(?:\.\d{3})?|7z(?:\.\d{3})?)$", re.IGNORECASE)
 PART_NUMBER_RE = re.compile(r"\.(?:z\d{2}|(?:zip|7z)\.\d{3})$", re.IGNORECASE)
-# OCR can read the S of an OJ S number as "$" or "5".
+# OCR can read the S of an OJ S number as "$" or "5". A space can follow the slash.
 NOTICE_RE = re.compile(
-    r"20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d|20\d\d/(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
+    r"20\d\d/ ?(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{8}-20\d\d"
+    r"|20\d\d/ ?(?:S\$|[S$5]) \d{1,3}\s*[-\u2013]\s*\d{5,7}(?!\d)"
     r"|20\d\d/BZP \d{6,8}(?:/\d{2})?|\d{6}-N-20\d\d|\b\d{5,8}\s*[-\u2013]\s*20\d\d\b"
 )
 # Months in the genitive, as in "1 pa\u017adziernika 2024".

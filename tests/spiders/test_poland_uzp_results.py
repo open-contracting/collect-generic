@@ -1,6 +1,12 @@
 import pytest
 
-from generic_scrapy.spiders.poland_uzp_wyniki_kontroli import breached_articles, control_ids, outcome, value_fields
+from generic_scrapy.spiders.poland_uzp_wyniki_kontroli import (
+    breached_articles,
+    control_ids,
+    outcome,
+    parse_text,
+    value_fields,
+)
 
 SECTION_2 = "2. Informacja o stwierdzeniu naruszeń lub ich braku: Prezes Urzędu Zamówień Publicznych "
 
@@ -89,9 +95,25 @@ def test_outcome(flat, expected):
             "stwierdza naruszenie art. 109 ust. 1 pkt 1 ustawy Pzp oraz art. 5k rozporządzenia Rady (UE) nr 833/2014",
             ["art. 109 ust. 1 pkt 1"],
         ),
+        # Another statute's article, after its paragraphs, like the Civil Code's art. 109¹ flattened to "1091".
+        (
+            (
+                "stwierdza naruszenie art. 226 ust. 1 pkt 2 lit. c) Pzp w zw. z art. 1091 § 1 i 2 ustawy z dnia "
+                "23 kwietnia 1964 r. Kodeks cywilny w zw. z art. 373 § 1 i 3 ustawy z dnia 15 września 2000 r. "
+                "Kodeks spółek handlowych"
+            ),
+            ["art. 226 ust. 1 pkt 2"],
+        ),
+        (
+            "stwierdza naruszenie art. 99 ust. 4 ustawy z dnia 11 września 2019 r. Prawo zamówień publicznych",
+            ["art. 99 ust. 4"],
+        ),
         # An article with a letter (2004 Act).
         (
-            "stwierdzono naruszenie przepisów art. 5b pkt 2 w związku z art. 32 ust. 2 ustawy Pzp2004",
+            (
+                "stwierdzono naruszenie przepisów art. 5b pkt 2 w związku z art. 32 ust. 2 ustawy z dnia 29 stycznia "
+                "Prawo zamówień publicznych"
+            ),
             ["art. 5b pkt 2", "art. 32 ust. 2"],
         ),
     ],
@@ -164,3 +186,23 @@ def test_value_fields_unseparated_amount():
         "art. 214 ust. 1 pkt 7 ustawy PZP - 50555691,54 zł (tj. 11 351 646,20 euro); Środki UE: Tak"
     )
     assert fields["value_figures"][1].endswith(": 50555691.54 pln / 11351646.20 eur")
+
+
+@pytest.mark.parametrize(
+    ("flat", "expected"),
+    [
+        (f"kontrola na podstawie ustawy z dnia 29 stycznia 2004 r. {SECTION_2}nie stwierdził naruszeń", "2004"),
+        (f"{SECTION_2}stwierdza naruszenie art. 7 ust. 1 ustawy Pzp2004. UZASADNIENIE", "2004"),
+        (f"{SECTION_2}nie stwierdził naruszeń", "2019"),
+        # The reasoning can cite the 2004 Act in passing.
+        (
+            (
+                f"{SECTION_2}stwierdza naruszenie art. 214 ust. 1 pkt 5 ustawy Pzp. UZASADNIENIE {'tekst ' * 1400}"
+                "udzielał zamówień w ramach procedury określonej w art. 138o ustawy z dnia 29 stycznia 2004 r."
+            ),
+            "2019",
+        ),
+    ],
+)
+def test_parse_text_law(flat, expected):
+    assert parse_text(flat)["law"] == expected

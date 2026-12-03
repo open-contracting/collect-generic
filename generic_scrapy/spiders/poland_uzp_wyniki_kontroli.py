@@ -193,8 +193,10 @@ REFERENCE_RE = re.compile(
 )
 # Art. 596-620 are the control provisions themselves.
 CONTROL_ARTICLES = range(596, 621)
+# Any act other than the Public Procurement Acts of 2019 and 2004 (whose year can be left out), after its article's
+# paragraphs ("§ 1 i 2").
 OTHER_STATUTE_RE = re.compile(
-    r"\s*(?:§\s*\d+\s*)?(?:ustawy z dnia (?:16 kwietnia|13 kwietnia|1 marca|23 kwietnia)|ustawy Znk"
+    r"\s*(?:§\s*\d+(?:\s*(?:i|oraz|,)\s*\d+)*\s*)?(?:ustawy z dnia (?!11 września|29 stycznia)|ustawy Znk"
     r"|ustawy o (?:szczególnych|zwalczaniu)|u\.?\s?z\.?\s?n\.?\s?k|rozporządzenia|Kodeksu|k\.?\s?c\b)",
     re.IGNORECASE,
 )
@@ -523,7 +525,9 @@ def parse_text(flat, header_flat=None):
     fields["outcome"] = outcome(flat)
     fields["breach_statement"] = statement = breach_statement(flat) if fields["outcome"] != "no_breach" else None
     fields["breached_articles"] = breached_articles(statement) if statement else []
-    fields["law"] = "2004" if LAW_2004_RE.search(flat) else "2019"
+    # The reasoning can cite the 2004 Act in passing, as for an earlier contract.
+    cited = f"{header_end(header_flat)} {header_end(flat)} {statement or ''}"
+    fields["law"] = "2004" if LAW_2004_RE.search(cited) else "2019"
     return fields
 
 

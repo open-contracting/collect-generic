@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from generic_scrapy.poland.common import parse_notices, polish_date, same_buyer
+from generic_scrapy.poland.common import NOTICE_RE, parse_notices, polish_date, same_buyer
 
 
 @pytest.mark.parametrize(
@@ -33,6 +33,7 @@ def test_polish_date(text, expected):
         # OCR can read the S as "$" or "5".
         ("2023/$ 198-620251", {"2023/S 198-620251"}),
         ("2023/5 188-587623", {"2023/S 188-587623"}),
+        ("Dz. Urz. UE: 2023/ S 199-625760", {"2023/S 199-625760"}),
         ("2023/S 237-00747046-2023-PL", {"747046-2023"}),
         ("589761-N-2020", {"589761-N-2020"}),
         ("00773442-2023 ; 659230 - 2024", {"773442-2023", "659230-2024"}),
@@ -40,6 +41,20 @@ def test_polish_date(text, expected):
 )
 def test_parse_notices(text, expected):
     assert parse_notices(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Numer ogłoszenia: 2024/BZP 00354990/01 Wartość", ["2024/BZP 00354990/01"]),
+        ("Dz. Urz. UE: 2023/ S 199-625760 Tryb", ["2023/ S 199-625760"]),
+        ("2023/$ 198-620251", ["2023/$ 198-620251"]),
+        ("514545-2024, numer wydania Dz.U. S: 167/2024", ["514545-2024"]),
+        ("589761-N-2020", ["589761-N-2020"]),
+    ],
+)
+def test_notice_re(text, expected):
+    assert NOTICE_RE.findall(text) == expected
 
 
 @pytest.mark.parametrize(
