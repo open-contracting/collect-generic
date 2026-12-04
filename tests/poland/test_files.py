@@ -161,8 +161,8 @@ def test_words_in_order():
 
 
 def test_alphanumeric_and_compact():
-    assert alphanumeric("ZP.271.58.2025 – Część 1") == "zp271582025część1"
-    assert compact("DO-ZP.271 – 58\t2025") == "do-zp.271-582025"
+    assert alphanumeric("ZP.271.58.2025 \u2013 Część 1") == "zp271582025część1"
+    assert compact("DO-ZP.271 \u2013 58\t2025") == "do-zp.271-582025"
 
 
 @pytest.mark.parametrize(

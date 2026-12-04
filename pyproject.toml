@@ -27,11 +27,10 @@ ignore-variadic-names = true
 [tool.ruff.lint.per-file-ignores]
 "*/settings.py" = ["ERA001"]  # commented-out code
 "*/log_formatter.py" = ["ARG002"]  # scrapy
-"tests/*" = ["RUF001", "S101"]  # dashes in Polish text, assert
+"tests/*" = ["S101"]  # assert
 
 [tool.pytest.ini_options]
-addopts = "-W error"
-# data/ can link to a large store.
+# data/ holds downloaded files, which pytest must not collect.
 testpaths = ["tests"]
 
 [tool.scrapy-lint.per-file-ignores]

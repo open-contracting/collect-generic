@@ -52,8 +52,8 @@ def test_outcome(flat, expected):
     [
         (
             (
-                "informuje o stwierdzonym naruszeniu przez Zamawiającego przepisów: − art. 99 ust. 2 oraz ust. 4-6 w "
-                "związku z art. 16 pkt 1 ustawy Pzp poprzez opisanie przedmiotu zamówienia"
+                "informuje o stwierdzonym naruszeniu przez Zamawiającego przepisów: \u2212 art. 99 ust. 2 "
+                "oraz ust. 4-6 w związku z art. 16 pkt 1 ustawy Pzp poprzez opisanie przedmiotu zamówienia"
             ),
             ["art. 99 ust. 2", "art. 99 ust. 4", "art. 99 ust. 5", "art. 99 ust. 6", "art. 16 pkt 1"],
         ),
@@ -82,7 +82,7 @@ def test_outcome(flat, expected):
         ),
         # A range with spaces around its dash.
         (
-            "stwierdza naruszenie art. 16 ust. 1 w zw. z art. 99 ust. 4 – 6 ustawy Pzp",
+            "stwierdza naruszenie art. 16 ust. 1 w zw. z art. 99 ust. 4 \u2013 6 ustawy Pzp",
             ["art. 16 ust. 1", "art. 99 ust. 4", "art. 99 ust. 5", "art. 99 ust. 6"],
         ),
         # A paragraph with a letter, and a paragraph joined to "i".
