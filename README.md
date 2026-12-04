@@ -32,4 +32,4 @@ From Poland (see [docs/poland.md](docs/poland.md)):
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Removed spiders are listed in [HISTORY.md](HISTORY.md).
+See [docs/contributing.md](docs/contributing.md). Removed spiders are listed in [HISTORY.md](HISTORY.md).

@@ -19,7 +19,7 @@ The code that decides values from what was fetched can be wrong without failing:
 | `generic_scrapy/commands/polandplatforms.py` | Counts of open hand-collection tasks by platform. |
 | `generic_scrapy/commands/polanduzpreparse.py` | Re-runs the `poland_uzp_wyniki_kontroli` spider's parser on stored files. |
 
-[docs/poland.md](docs/poland.md)'s sections on each spider's output and on each command, and [docs/hand_collection.md](docs/hand_collection.md#polandmanual)'s on `polandmanual`, describe what this code is meant to do.
+[poland.md](poland.md)'s sections on each spider's output and on each command, and [hand_collection.md](hand_collection.md#polandmanual)'s on `polandmanual`, describe what this code is meant to do.
 
 ## Tests
 

@@ -29,10 +29,6 @@ ignore-variadic-names = true
 "*/log_formatter.py" = ["ARG002"]  # scrapy
 "tests/*" = ["S101"]  # assert
 
-[tool.pytest.ini_options]
-# data/ holds downloaded files, which pytest must not collect.
-testpaths = ["tests"]
-
 [tool.scrapy-lint.per-file-ignores]
 "generic_scrapy/settings.py" = [
     "SCP09",  # robots.txt ignored by default
