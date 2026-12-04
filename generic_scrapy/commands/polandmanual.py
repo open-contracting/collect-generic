@@ -364,7 +364,7 @@ class PolandManual(ScrapyCommand):
     cede <store> <runs glob> <control_id>...: each manual row gives way to the control's crawled row, if the crawl has
     every file collected by hand.
 
-    Dry run unless --apply. See the README's `polandmanual` section.
+    Dry run unless --apply. See docs/hand_collection.md.
     """
 
     requires_project = True
