@@ -28,8 +28,6 @@
     - [Caveats](#caveats-4)
 - [Commands](#commands)
   - [`polandmanual`](#polandmanual)
-    - [The queue](#the-queue)
-    - [What arrives](#what-arrives)
     - [Paths and fields](#paths-and-fields)
     - [Safety checks](#safety-checks)
     - [Adding and filling rows](#adding-and-filling-rows)
@@ -296,28 +294,9 @@ PDF and lookup responses are cached under `.scrapy/data/poland_cpv/_httpcache/` 
 
 ### `polandmanual`
 
-Files that the spider can't collect are collected by hand, and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep its files and add only notices (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
+Files that the spider can't collect are collected by hand (see [HAND_COLLECTION.md](HAND_COLLECTION.md)), and added to the store with `scrapy polandmanual add` or `fill`. Their row is manual (`collection: manual`), so crawls keep its files and add only notices (see [Output](#output)), until `scrapy polandmanual cede` replaces it with a crawled row. Prefer a crawl, which others can repeat: collect by hand only when no adapter can, or for a platform that few controls use.
 
-#### The queue
-
-The tasks are in a hand collection CSV, one row per task (a control can have several), with:
-
-- `priority`: a number, lowest first, and its category, like `3 test negative` or `9 files not collected, lowest (design documentation, bills of quantities, other technical files)`.
-- `control_id`, `labels` (the case's labels and splits, then what's missing, like `key files: PFU`) and `status` (the row's status in the store, at the time).
-- `what_to_collect`: the files, each with its size and publication date, and how to get them. A done task says so, like "Superseded on 2026-11-28: a crawl has every file collected here".
-- `procedure_url`, `notice_ids` and the case's `authority` and `subject`.
-
-To let a browser agent read the queue, serve a copy over HTTP, so that it never reads a half-written file, from a folder that holds nothing else: `python3 -I -m http.server 8765 --bind 127.0.0.1` serves it at `http://127.0.0.1:8765/hand_collection.csv`, on this machine only. Copy the CSV there again after changing it.
-
-#### What arrives
-
-- **A control's folder**, usually zipped as `<control_id>.zip` with one `<control_id>/` folder inside. It holds the files, in subfolders as on the platform, a `notes.txt` and sometimes a `page.txt` (the text of the procedure's page). `notes.txt` has:
-  - a `Source:` or `Source URL:` line with the procedure's URL;
-  - a `Bid deadline...: YYYY-MM-DD HH:MM` line, in Polish time (other text can follow the date);
-  - a `DOWNLOADED` section, with a line per file that gives its publication date and name, in any of the formats used so far, like `- 2022-04-27 [Zmiana SWZ nr 11] Załącznik nr 10.docx (0.02 MB)`, `2026-08-18 12:07 | SWZ.pdf | 463.83 KB | Proceeding` or `- SWZ.pdf (2025-04-11 08:13:00, procedure attachment, 326 KB)`. A date is `YYYY-MM-DD` or `DD.MM.YYYY`, with an optional time. The section ends at a heading line: `SKIPPED`, `NOT …`, `NOTES`, `MISSING`, `INCOMPLETE` or `FAILED`;
-  - other sections, like `SKIPPED` or `NOT AVAILABLE`, for people to read.
-- **PKP PLK's wrapper zips.** PKP PLK's platform (`platformazakupowa.plk-sa.pl`) wraps each download in a zip named `YYYYMMDDHHMM_Specyfikacja.zip` or `YYYYMMDDHHMM_Dokumenty.zip` (`… (1).zip` if repeated), whose members are the platform's files. They come without notes; a separate notes zip (`<control_id>/notes_*.txt`) says which files are in which.
-- **Loose files**, like large archives that the browser saved directly, with the platform's file names.
+The queue of tasks, what to collect and what arrives are in [HAND_COLLECTION.md](HAND_COLLECTION.md).
 
 #### Paths and fields
 
@@ -337,7 +316,7 @@ A new manual row has `collection: manual`, `source: platform:<host>`, `procedure
 
 Run the commands from the repository's root. Each takes a store under `FILES_STORE` (`poland_tender_documents` or `poland_kio_tender_documents`). Read the dry run's output, then run it again with `--apply`.
 
-**A control's folder, or its zip,** becomes the control's manual row:
+**A control's folder, or its zip,** becomes the control's manual row. Other zips of the control's folder (like `KU_112_24_part2.zip`) are its parts, and other files (like a large archive that the browser saved directly) are added at the folder's top. A file in more than one part is added once, if it's the same file each time:
 
 ```
 scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip
@@ -347,7 +326,8 @@ scrapy polandmanual add poland_kio_tender_documents ~/Downloads/KIO_4278_26.zip 
 It prints the row's folder, its files by role, how many were published after the deadline, the status before and after, and each line of the `DOWNLOADED` section that matches no received file. It stops if:
 
 - a file has no date in the notes (for example, a file that the notes don't list by its saved name): give one with `--date 'NAME=YYYY-MM-DD HH:MM'` (NAME is the file's name, or its path in the folder), or allow files without one with `--undated`;
-- the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID: give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
+- the notes have no `Source` or `Bid deadline` line, or the URL has no procedure ID (like `/transakcja/1270056`, `?id=2724` or a BIP article's `/62246-title.html`): give `--url`, `--deadline` or `--procedure-id` (`--procedure-id ''` for a site without one, to store the files under `<control_id>/<host>/`);
+- a file from platformazakupowa.pl is 104,064 bytes, the size of the platform's block page: download it again, or give `--not-blocked NAME` if it's the file (as for `fill`);
 - the files don't come from a platform, like the PPO's copies from its control files: give `--source` (like `--source ppo`), which becomes the row's `source` and its folder (`<control_id>/<source>/`), and keeps its `procedure_url`. Say where the files came from in `notes.txt`. For an e-Zamówienia row that lists the files, `fill` with `--folder` instead keeps their dates;
 - the control already has a manual row: a new collection of it replaces that row only with `--replace`;
 - the control has no row, as the spider skipped it (like a control without a notice number): give `--requests`, a CSV like the spider's `notice_numbers`, for its group and contract type.

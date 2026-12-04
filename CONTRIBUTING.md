@@ -13,7 +13,7 @@ The code that decides values from what was fetched can be wrong without failing:
 | `generic_scrapy/poland/common.py` | Mostly helpers for fetching and saving, but also: `copy_deadline` and `bzp_deadline` (the deadline in a notice's copy), `polish_date` (a date as UZP writes it), the reading of split ZIP archives (`zip_set_*`, `archive_members`), and the manifest's lock and writes. |
 | `generic_scrapy/poland/notices.py` | The values of a UZP control's notice, from TED or e-Zamówienia, and whether the notice is another procedure's. |
 | `generic_scrapy/poland/manual.py` | Reading and saving a store's manifest rows, and their copies. |
-| `generic_scrapy/commands/polandmanual.py` | Adding hand-collected files to a store: matching files to documents, publication dates from the notes, ceding a row to a crawl. |
+| `generic_scrapy/commands/polandmanual.py` | Adding hand-collected files to a store: reading a control's folder or zips (and its parts), matching files to documents, publication dates from the notes, procedure IDs in URLs, the block-page check, ceding a row to a crawl. |
 | `generic_scrapy/commands/polandcheck.py` | Whether a row's files are for the control's procedure, by its notices' references. |
 | `generic_scrapy/commands/polandpzp.py` | Counts of the Public Procurement Law's (Pzp) articles cited in KIO rulings and UZP findings, and of CPV codes. |
 | `generic_scrapy/commands/polandplatforms.py` | Counts of open hand-collection tasks by platform. |
@@ -23,7 +23,7 @@ The README's sections on each spider's output and on each command describe what 
 
 ## Tests
 
-Run `pytest` (or `coverage run -m pytest` and `coverage report`). The tests cover functions that take and return plain data: `poland/names.py`, `poland/rows.py`, `poland/notices.py`, `poland/common.py`'s parsers and its size, file and split-archive helpers, `polandmanual`'s matching of files to the notes, `polandcheck`'s references, the TED and BZP notice readers (with public notices in `tests/fixtures/`), and the `poland_uzp_wyniki_kontroli` spider's reading of a result's header, outcome, breached articles and value, and its rollup. When you change one of them, add a case for what changed, ideally from the text or row that prompted it. A known bug is a test marked `xfail(strict=True)`, so that fixing it fails the test until the mark is removed.
+Run `pytest` (or `coverage run -m pytest` and `coverage report`). The tests cover functions that take and return plain data: `poland/names.py`, `poland/rows.py`, `poland/notices.py`, `poland/common.py`'s parsers and its size, file and split-archive helpers, `polandmanual`'s reading of received files and matching of them to the notes, its procedure IDs and block-page check, `polandcheck`'s references, the TED and BZP notice readers (with public notices in `tests/fixtures/`), and the `poland_uzp_wyniki_kontroli` spider's reading of a result's header, outcome, breached articles and value, and its rollup. When you change one of them, add a case for what changed, ideally from the text or row that prompted it. A known bug is a test marked `xfail(strict=True)`, so that fixing it fails the test until the mark is removed.
 
 ## Keeping it separate
 

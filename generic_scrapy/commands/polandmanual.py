@@ -1,6 +1,6 @@
 __review_status__ = "unreviewed"
 __generated_by__ = "claude-code/claude-opus-5-5"
-__generated_at__ = "2026-12-01"
+__generated_at__ = "2026-12-03"
 
 import collections
 import contextlib
@@ -60,7 +60,14 @@ DATE_RE = re.compile(
 COPY_RE = re.compile(r" \(\d+\)(?=(?:\.\w+)?$)")
 SOURCE_RE = re.compile(r"^Source(?: URL)?: (\S+)", re.MULTILINE)
 DEADLINE_RE = re.compile(r"^Bid deadline[^:]*: .*?(\d{4}-\d{2}-\d{2} \d{2}:\d{2})", re.MULTILINE)
-PROCEDURE_ID_RE = re.compile(r"/(\d{4,})(?:/details)?(?:[/#?]|$)|,(\d+),")
+# For example: /transakcja/1270056, /open-preview-auction.html/81052, ,123, przetargi.php?id=2724 or
+# /62246-zakup-autobusow.html (a BIP's article).
+PROCEDURE_ID_RE = re.compile(
+    r"/(\d{4,})(?:/details)?(?:[/#?]|$)|,(\d+),|[?&]id=(\d+)(?:&|$)|/(\d{4,})-[^/?#]*\.html?$"
+)
+# platformazakupowa.pl answers a blocked download with a one-page PDF of this size, whatever the file's name.
+BLOCK_PAGE_HOST = "platformazakupowa.pl"
+BLOCK_PAGE_SIZE = 104_064
 
 
 class Item(NamedTuple):
@@ -127,6 +134,72 @@ def file_item(path):
     return Item(safe_parts(path.name), path.stat().st_size, path, None)
 
 
+def is_zip(path):
+    return path.suffix.lower() == ".zip" and not path.is_symlink() and path.is_file()
+
+
+def control_items(sources, control_id=None):
+    """
+    Return the received files and the control's ID, from a control's folder or zip, or from its parts.
+
+    The first source is the control's folder, or a zip of it (or of its files, with ``control_id``). Each other source
+    is a part, if it's a zip of the control's folder, or else a loose file, at the top. A file received twice is kept
+    once; received twice, differently, it stops the command.
+    """
+    first, *others = sources
+    if is_zip(first):
+        items = zip_items(first)
+        tops = {item.parts[0] for item in items}
+        # A zip of the control's folder: strip the folder.
+        if len(tops) == 1 and all(len(item.parts) > 1 for item in items):
+            top = tops.pop()
+            items = [item._replace(parts=item.parts[1:]) for item in items]
+        else:
+            top = None
+    elif first.is_dir() and not first.is_symlink():
+        items, top = folder_items(first), nfc(first.name)
+    else:
+        raise UsageError(f"{first} is neither a folder nor a zip")
+    control_id = control_id or top
+    if not control_id:
+        raise UsageError("Set --control: the zip has no single top folder")
+    safe_parts(control_id)
+
+    for source in others:
+        part = zip_items(source) if is_zip(source) else []
+        if part and all(len(item.parts) > 1 and item.parts[0] == control_id for item in part):
+            items.extend(item._replace(parts=item.parts[1:]) for item in part)
+        else:
+            items.append(file_item(source))
+
+    unique = {}
+    for item in items:
+        if (seen := unique.get(item.parts)) is None:
+            unique[item.parts] = item
+        elif seen.size != item.size or item_sha256(seen) != item_sha256(item):
+            raise SystemExit(f"{'/'.join(item.parts)} is received twice, with different contents")
+    return list(unique.values()), control_id
+
+
+def procedure_id_in(url):
+    """Return the platform's procedure ID in the URL, or None."""
+    if match := PROCEDURE_ID_RE.search(url):
+        return next(group for group in match.groups() if group)
+    return None
+
+
+def block_pages(items, url, allowed=()):
+    """Return the errors for received files that are the size of the platform's block page, if it has one."""
+    if host(url or "") != BLOCK_PAGE_HOST:
+        return []
+    return [
+        f"{'/'.join(item.parts)} is {BLOCK_PAGE_SIZE:,} bytes, the size of {BLOCK_PAGE_HOST}'s block page: "
+        "download it again, or set --not-blocked NAME if it's the file"
+        for item in items
+        if item.size == BLOCK_PAGE_SIZE and item.parts[-1] not in allowed
+    ]
+
+
 @contextlib.contextmanager
 def open_item(item):
     if item.info is None:
@@ -161,7 +234,8 @@ def downloaded_lines(notes):
     section = notes[match.end() :]
     if end := SECTION_END_RE.search(section):
         section = section[: end.start()]
-    return [" ".join(line.split()) for line in nfc(section).splitlines() if line.strip()]
+    # A line listed twice is one file.
+    return list(dict.fromkeys(" ".join(line.split()) for line in nfc(section).splitlines() if line.strip()))
 
 
 def name_pattern(name):
@@ -280,8 +354,9 @@ class PolandManual(ScrapyCommand):
     """
     Manage a poland store's manual rows, of files collected by hand.
 
-    add <store> <control folder or zip>: a control's folder, or a zip of it, with notes.txt (and maybe page.txt)
-    becomes the control's manual row. An existing manual row is replaced only with --replace.
+    add <store> <control folder or zip> [<part or file>...]: a control's folder, or a zip of it, with notes.txt (and
+    maybe page.txt) becomes the control's manual row. Other zips of the control's folder are its parts, and other files
+    are added at its top. An existing manual row is replaced only with --replace.
 
     fill <store> <control_id> [<file>...]: loose files, or PKP PLK's wrapper zips, fill the row's documents that have
     no file, matched by file name.
@@ -296,7 +371,7 @@ class PolandManual(ScrapyCommand):
 
     def syntax(self):
         return (
-            "add <store> <control folder or zip> | fill <store> <control_id> [<file>...] "
+            "add <store> <control folder or zip> [<part or file>...] | fill <store> <control_id> [<file>...] "
             "| cede <store> <runs glob> <control_id>... [options]"
         )
 
@@ -313,6 +388,13 @@ class PolandManual(ScrapyCommand):
         parser.add_argument(
             "--unavailable-note",
             help="add, fill: unavailable key files that the row doesn't list, like 'no SWZ' ('' clears)",
+        )
+        parser.add_argument(
+            "--not-blocked",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help=f"add, fill: a received file that is the size of {BLOCK_PAGE_HOST}'s block page, but isn't it",
         )
         group = parser.add_argument_group("add")
         group.add_argument("--control", help="The control ID, if not the folder's name or the zip's top folder")
@@ -359,8 +441,8 @@ class PolandManual(ScrapyCommand):
 
     def run(self, args, opts):
         changes = bool(opts.missing or opts.notes) or opts.unavailable_note is not None
-        if len(args) == 3 and args[0] == "add":  # noqa: PLR2004
-            self.add(args[1], Path(args[2]), opts)
+        if len(args) >= 3 and args[0] == "add":  # noqa: PLR2004
+            self.add(args[1], [Path(arg) for arg in args[2:]], opts)
         elif len(args) >= 3 and args[0] == "fill" and (args[3:] or changes):  # noqa: PLR2004
             self.fill(args[1], args[2], [Path(arg) for arg in args[3:]], opts)
         elif len(args) >= 4 and args[0] == "cede":  # noqa: PLR2004
@@ -368,29 +450,12 @@ class PolandManual(ScrapyCommand):
         else:
             raise UsageError
 
-    def add(self, store_name, source, opts):
-        if source.suffix.lower() == ".zip" and not source.is_symlink() and source.is_file():
-            items = zip_items(source)
-            tops = {item.parts[0] for item in items}
-            # A zip of the control's folder: strip the folder.
-            if len(tops) == 1 and all(len(item.parts) > 1 for item in items):
-                top = tops.pop()
-                items = [item._replace(parts=item.parts[1:]) for item in items]
-            else:
-                top = None
-        elif source.is_dir() and not source.is_symlink():
-            items, top = folder_items(source), nfc(source.name)
-        else:
-            raise UsageError(f"{source} is neither a folder nor a zip")
-        control_id = opts.control or top
-        if not control_id:
-            raise UsageError("Set --control: the zip has no single top folder")
-        safe_parts(control_id)
-
+    def add(self, store_name, sources, opts):
+        items, control_id = control_items(sources, opts.control)
         sidecars = {item.parts[0]: item for item in items if len(item.parts) == 1 and item.parts[0] in SIDECARS}
         received = sorted((item for item in items if item not in sidecars.values()), key=lambda item: item.parts)
         if "notes.txt" not in sidecars:
-            raise SystemExit(f"{source}: no notes.txt")
+            raise SystemExit(f"{sources[0]}: no notes.txt")
         with open_item(sidecars["notes.txt"]) as f:
             notes = f.read().decode("utf-8", "replace")
 
@@ -405,15 +470,13 @@ class PolandManual(ScrapyCommand):
             folder = Path(control_id, *safe_parts(opts.source))
         else:
             procedure_id = opts.procedure_id
-            if procedure_id is None:
-                if not (match := PROCEDURE_ID_RE.search(url)):
-                    raise SystemExit(f"Set --procedure-id: none in {url}")
-                procedure_id = match.group(1) or match.group(2)
+            if procedure_id is None and not (procedure_id := procedure_id_in(url)):
+                raise SystemExit(f"Set --procedure-id: none in {url}")
             folder = Path(control_id, *safe_parts(f"{host(url)}-{procedure_id}" if procedure_id else host(url)))
 
         overrides, missing = name_dates(opts.date), name_dates(opts.missing)
         dates, unmatched = match_lines(received, downloaded_lines(notes))
-        errors = []
+        errors = block_pages(received, url, opts.not_blocked)
         for i, item in enumerate(received):
             for key in (item.parts[-1], "/".join(item.parts)):
                 if key in overrides:
@@ -577,7 +640,8 @@ class PolandManual(ScrapyCommand):
                 # A link to a web page has no file name: match it by its title, with --alias.
                 if not d.get("path") and not notice(d) and (name := d.get("file_name") or d.get("title")):
                     missing[nfc(name)].append(d)
-            errors, writes, touched, taken = [], [], [], set()
+            errors = block_pages(received, row.get("procedure_url"), opts.not_blocked)
+            writes, touched, taken = [], [], set()
             for item in received:
                 name = item.parts[0]
                 candidates = [d for d in missing.get(aliases.get(name, name), []) if id(d) not in taken]

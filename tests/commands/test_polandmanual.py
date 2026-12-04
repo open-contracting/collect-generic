@@ -1,19 +1,25 @@
 import datetime as dt
 import unicodedata
+import warnings
+import zipfile
 from pathlib import Path
 
 import pytest
 from scrapy.exceptions import UsageError
 
 from generic_scrapy.commands.polandmanual import (
+    BLOCK_PAGE_SIZE,
     Item,
     archived_files,
+    block_pages,
+    control_items,
     downloaded_lines,
     junk,
     line_date,
     match_lines,
     name_dates,
     name_pattern,
+    procedure_id_in,
     safe_parts,
 )
 from generic_scrapy.poland.common import WARSAW
@@ -49,6 +55,11 @@ def test_downloaded_lines():
 def test_downloaded_lines_nfc():
     decomposed = unicodedata.normalize("NFD", "DOWNLOADED:\n2026-02-06 | Załącznik.pdf\n")
     assert downloaded_lines(decomposed) == [unicodedata.normalize("NFC", "2026-02-06 | Załącznik.pdf")]
+
+
+def test_downloaded_lines_repeated():
+    # A line listed twice is one file.
+    assert downloaded_lines("DOWNLOADED\n2026-02-06 | SWZ.pdf\n2026-02-06  | SWZ.pdf\n") == ["2026-02-06 | SWZ.pdf"]
 
 
 def test_downloaded_lines_none():
@@ -168,3 +179,93 @@ def test_archived_files():
         {"title": "SWZ.pdf"},
     ]
     assert archived_files(documents) == {(10, "AAAAAAAA"), (5, "BBBBBBBB")}
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://platformazakupowa.pl/transakcja/1270056", "1270056"),
+        ("https://platformazakupowa.plk-sa.pl/app/demand/notice/public/123456/details", "123456"),
+        ("https://zamowienia.psgaz.pl/open-preview-auction.html/81052", "81052"),
+        ("https://example.com/przetarg,4567,opis.html", "4567"),
+        ("https://przetargi.portgdansk.pl/przetargi.php?id=2724", "2724"),
+        ("https://example.com/przetargi.php?lang=pl&id=2724&tab=1", "2724"),
+        ("https://bip.erzeszow.pl/104-zamowienia/4930-zakonczone/62246-zakup-autobusow.html", "62246"),
+        ("https://example.com/przetargi.php?uid=2724", None),
+        ("https://example.com/2024-plan/zamowienia", None),
+    ],
+)
+def test_procedure_id_in(url, expected):
+    assert procedure_id_in(url) == expected
+
+
+def test_block_pages():
+    items = [item("SWZ.pdf", size=BLOCK_PAGE_SIZE), item("OPZ.pdf", size=BLOCK_PAGE_SIZE + 1)]
+    errors = block_pages(items, "https://platformazakupowa.pl/transakcja/1270056")
+    assert len(errors) == 1
+    assert errors[0].startswith("SWZ.pdf is 104,064 bytes")
+    assert block_pages(items, "https://platformazakupowa.pl/transakcja/1270056", ["SWZ.pdf"]) == []
+    # Only platformazakupowa.pl has this block page, not PKP PLK's platform.
+    assert block_pages(items, "https://platformazakupowa.plk-sa.pl/app/demand/notice/public/1/details") == []
+    assert block_pages(items, None) == []
+
+
+def write_zip(path, members):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # a duplicate name
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members:
+                archive.writestr(name, data)
+    return path
+
+
+def parts_and_sizes(items):
+    return sorted((item.parts, item.size) for item in items)
+
+
+def test_control_items_parts(tmp_path):
+    part1 = write_zip(tmp_path / "KU_1_24_part1.zip", [("KU_1_24/SWZ.pdf", b"swz"), ("KU_1_24/Tom/A.rar", b"aa")])
+    part2 = write_zip(tmp_path / "KU_1_24_part2.zip", [("KU_1_24/notes.txt", b"notes"), ("KU_1_24/SWZ.pdf", b"swz")])
+    # A large file that the browser saved directly, which is a zip of another folder.
+    loose = write_zip(tmp_path / "przetarg.zip", [("NPR_053/SWZ.pdf", b"other")])
+    items, control_id = control_items([part1, part2, loose])
+    assert control_id == "KU_1_24"
+    assert parts_and_sizes(items) == [
+        (("SWZ.pdf",), 3),
+        (("Tom", "A.rar"), 2),
+        (("notes.txt",), 5),
+        (("przetarg.zip",), loose.stat().st_size),
+    ]
+
+
+def test_control_items_repeated_member(tmp_path):
+    source = write_zip(tmp_path / "KU_1_24.zip", [("KU_1_24/SWZ.docx", b"swz"), ("KU_1_24/SWZ.docx", b"swz")])
+    items, _ = control_items([source])
+    assert parts_and_sizes(items) == [(("SWZ.docx",), 3)]
+
+
+def test_control_items_different_contents(tmp_path):
+    part1 = write_zip(tmp_path / "part1.zip", [("KU_1_24/SWZ.pdf", b"swz")])
+    part2 = write_zip(tmp_path / "part2.zip", [("KU_1_24/SWZ.pdf", b"SWZ")])
+    with pytest.raises(SystemExit, match="received twice"):
+        control_items([part1, part2])
+
+
+def test_control_items_folder(tmp_path):
+    folder = tmp_path / "KU_1_24"
+    folder.mkdir()
+    (folder / "notes.txt").write_bytes(b"notes")
+    loose = tmp_path / "Tom II.7z"
+    loose.write_bytes(b"7z")
+    items, control_id = control_items([folder, loose])
+    assert control_id == "KU_1_24"
+    assert parts_and_sizes(items) == [(("Tom II.7z",), 2), (("notes.txt",), 5)]
+
+
+def test_control_items_control(tmp_path):
+    source = write_zip(tmp_path / "files.zip", [("SWZ.pdf", b"swz"), ("notes.txt", b"notes")])
+    with pytest.raises(UsageError):
+        control_items([source])
+    items, control_id = control_items([source], "KU_1_24")
+    assert control_id == "KU_1_24"
+    assert parts_and_sizes(items) == [(("SWZ.pdf",), 3), (("notes.txt",), 5)]
