@@ -29,9 +29,6 @@ ignore-variadic-names = true
 "*/log_formatter.py" = ["ARG002"]  # scrapy
 "tests/*" = ["RUF001", "S101"]  # dashes in Polish text, assert
 
-[tool.coverage.run]
-source = ["generic_scrapy"]
-
 [tool.pytest.ini_options]
 addopts = "-W error"
 # data/ can link to a large store.
