@@ -4,11 +4,13 @@ __pycache__
 .pytest_cache
 venv/
 /*.egg-info
+/.coverage
 /build
 /data
 /debug.log
 /*.csv
+# Copies of the stores' manifests, written by `scrapy polandmanual`.
 /manifests
+# CSVs written by `scrapy polandpzp`.
 /polandpzp
 .scrapy/
-.coverage
