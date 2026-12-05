@@ -31,7 +31,7 @@ defusedxml==0.7.1
     # via scrapy
 et-xmlfile==2.0.0
     # via openpyxl
-filelock==3.29.0
+filelock==4.3.0
     # via tldextract
 hyperlink==21.0.0
     # via twisted
