@@ -18,7 +18,7 @@ click==8.5.1
     # via opencontracting-nutcracker
 constantly==23.10.4
     # via twisted
-cryptography==48.0.0
+cryptography==51.0.0
     # via
     #   pyopenssl
     #   scrapy
@@ -31,7 +31,7 @@ defusedxml==0.7.1
     # via scrapy
 et-xmlfile==2.0.0
     # via openpyxl
-filelock==3.29.0
+filelock==4.3.2
     # via tldextract
 hyperlink==21.0.0
     # via twisted
@@ -83,7 +83,7 @@ pycparser==3.0
     # via cffi
 pydispatcher==2.0.7
     # via scrapy
-pyopenssl==26.2.0
+pyopenssl==26.5.1
     # via scrapy
 pypdfium2==5.15.2
     # via
