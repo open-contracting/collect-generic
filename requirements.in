@@ -1,4 +1,5 @@
 certifi
+lxml
 opencontracting-nutcracker
 scrapy
 pypdfium2
